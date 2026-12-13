@@ -1,5 +1,6 @@
 import { componentState, deletionCopy, pendingLabel } from './catalog.js'
 import { iconFor } from './icons.js'
+import { componentDrag } from './project-use.js'
 
 // DSH 0.3's expanded scrollport places navigation in row 2 and workspaces
 // in row 4. Let the intervening spacer grow only while our section is present.
@@ -41,6 +42,10 @@ const css = `
 .ecs-nav .ecs-history-list .ecs-line { font-size: 13px; }
 .ecs-nav .ecs-history[aria-expanded=true], .ecs-nav .ecs-item:has([aria-current=page], [aria-expanded=true]) { background: var(--ecs-hover); }
 .ecs-nav .ecs-item svg { color: var(--ecs-sub); }
+[data-sidebar-list-area] [data-row-key][data-ecs-drop] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4777ee) 12%, transparent);
+  outline: 1px solid var(--dsw-alias-state-business-primary, #4777ee); outline-offset: -1px;
+}
 .ecs-nav [aria-current=page] svg { color: var(--dsw-alias-state-business-primary, #6397ef); }
 .ecs-nav .ecs-name {
   width: 100%; min-width: 0; height: 30px; padding: 0 8px; margin: 1px 0; font: inherit;
@@ -108,11 +113,12 @@ function button(icon, title, action, className = '', label = '') {
   return el
 }
 
-export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestore, onDelete, onRename }) {
+export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestore, onDelete, onRename, canUse, resolveDrop, onDrop }) {
   const style = node('style')
   style.textContent = css
   document.head.append(style)
   const root = node('section', 'ecs-nav')
+  const stopDrag = componentDrag(root,canUse,resolveDrop,onDrop)
   root.setAttribute('aria-label', '组件')
   const head = node('div', 'ecs-line ecs-head')
   const list = node('div', 'ecs-directory')
@@ -265,7 +271,7 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
 
   function update(items, activeId) {
     if (disposed) return
-    const signature = JSON.stringify(items.map(i => [i.key, i.label, i.icon, componentState(i, activeId), i.sessionId]))
+    const signature = JSON.stringify(items.map(i => [i.key, i.label, i.icon, componentState(i, activeId), i.sessionId, canUse(i.key)]))
     if (signature === last) return
     last = signature
     dismissMenu?.()
@@ -281,6 +287,11 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
       const open = inArchive ? button('history','恢复 '+label,()=>restore(key),'ecs-main',label)
         : button('panel',label,()=>onOpen(key),'ecs-main',label)
       if (!inArchive) {
+        if (canUse(key)) {
+          open.draggable = true
+          open.dataset.ecsSource = key
+          open.setAttribute('aria-description','拖到会话中使用，或拖到工作区新建会话')
+        }
         const glyph = iconFor(item)
         const svg = open.querySelector('svg')
         svg.setAttribute('viewBox','0 0 24 24')
@@ -324,7 +335,7 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
       const signature = JSON.stringify(keys)
       if (signature === lastRows) return
       lastRows = signature
-      // Scope to the sidebar, never the workspace chooser or DSH's registry.
+      // The chooser filters its own view of the registry separately.
       // Match concrete row IDs so translations, ordering and renames are safe.
       const rules = keys.map(key => {
         const row = '[data-row-key="' + CSS.escape(key) + '"]'
@@ -339,6 +350,7 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
     dispose() {
       disposed = true
       stopStatus()
+      stopDrag()
       buttons.clear()
       dismissMenu?.()
       observer.disconnect()

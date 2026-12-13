@@ -17,8 +17,8 @@ const signal = new AbortController().signal
 test('third-party pages name their plugin and only offer removal from the library',()=>{
   for (const extra of [{},{archived:true,sessionId:'s',packageName:'dsh-image-gen',module:'gallery-ui'}]) {
     const copy=deletionCopy({label:'画廊',module:'dsh-image-gen',...extra})
-    assert.equal(copy.action,'移出组件管理器')
-    assert.equal(copy.confirm,'移出组件管理器')
+    assert.equal(copy.action,'移出组件列表')
+    assert.equal(copy.confirm,'移出组件列表')
     assert.match(copy.message,/dsh-image-gen/)
     assert.match(copy.message,/恢复原入口/)
     assert.match(copy.message,/保留/)
@@ -29,7 +29,7 @@ test('third-party pages name their plugin and only offer removal from the librar
 test('local components, converted chats and installed standalone packages explain different consequences',()=>{
   const created=deletionCopy({...item,installed:true})
   assert.equal(created.action,'删除组件')
-  assert.match(created.message,/组件管理器创建/)
+  assert.match(created.message,/组件扩展创建/)
   assert.match(created.message,/卸载.*独立插件/)
   assert.match(created.message,/归档/)
   assert.doesNotMatch(deletionCopy(item).message,/卸载/)
@@ -41,7 +41,7 @@ test('local components, converted chats and installed standalone packages explai
     assert.equal(copy.action,'卸载独立组件')
     assert.match(copy.message,/独立安装/)
     assert.match(copy.message,/卸载/)
-    assert.doesNotMatch(copy.message,/组件管理器创建|恢复原入口/)
+    assert.doesNotMatch(copy.message,/组件扩展创建|恢复原入口/)
   }
 })
 async function setup(t) {

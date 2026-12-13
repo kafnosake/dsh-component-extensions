@@ -22,9 +22,9 @@ test('a managed view opens directly from settings, even when the last session wa
   }
   const id=await primary.getAttribute('data-conversation-session')
   await page.getByText('插件',{exact:true}).first().click()
-  await button('查看 组件管理器').click()
-  await page.getByRole('button',{name:/^(接入组件管理器|解除管理) · 画廊$/}).waitFor()
-  if (await button('接入组件管理器 · 画廊').count()) await button('接入组件管理器 · 画廊').click()
+  await button('查看 DSH 组件扩展').click()
+  await page.getByRole('button',{name:/^(加入组件列表|解除管理) · 画廊$/}).waitFor()
+  if (await button('加入组件列表 · 画廊').count()) await button('加入组件列表 · 画廊').click()
   await button('画廊').click()
   await page.getByText('图库',{exact:true}).first().waitFor({timeout:3600})
   assert.equal(await page.getByText('图库',{exact:true}).count(),1)

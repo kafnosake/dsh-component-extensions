@@ -54,6 +54,11 @@ const css = `
   display: none;
 }
 .ecs-host[data-first] [data-conversation-scroll], .ecs-conversation > .ecs-first {display:none}
+.ecs-host[data-project][data-draft=page] .ecs-conversation { display:none; }
+.ecs-host[data-project][data-draft=chat]:not([data-side]) .ecs-conversation {
+  display:flex; flex-direction:column; flex:1; min-width:0; min-height:0;
+}
+.ecs-host[data-project][data-draft=chat] [data-conversation-scroll] { min-width:0; overflow:auto; }
 ${chat}[data-first] .ecs-conversation { display:flex; flex-direction:column; min-height:0; min-width:0; }
 ${chat}[data-first]:not([data-side]) .ecs-conversation { flex:1 }
 ${chat}[data-first] .ecs-conversation > .ecs-first {display:block;margin-top:auto;min-width:0}
@@ -61,6 +66,9 @@ ${chat}[data-first] .ecs-conversation > .ecs-first {display:block;margin-top:aut
 .ecs-page-tabs button { font:inherit; color:var(--dsw-alias-label-secondary,inherit); background:none; padding:8px 0;
   border:0; border-bottom:2px solid transparent; cursor:pointer; }
 .ecs-page-tabs button[aria-selected=true] {color:var(--dsw-alias-state-business-primary,#608eea);border-color:currentColor}
+.ecs-page-tabs button {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+button[data-ecs-workspace] > span {font-size:0}
+button[data-ecs-workspace] > span::before {content:'组件工作区';font-size:14px}
 .ecs-plugin-page {display:flex;flex-direction:column;min-width:0;min-height:0;flex:1;overflow:auto}
 ${chat}[data-ready] .ecs-chat-tools {
   display:flex; align-items:center; gap:3px; min-height:34px; padding:2px 10px; flex:none;
@@ -160,6 +168,8 @@ export function registerActions(ctx, React, MenuItemButton, api) {
       }, label)
     }
     if (!item) return action('convert', '将此会话变成组件')
+    if (item.project) return h(React.Fragment,null,
+      action('develop','开发组件'),action('removeUse','从本会话移除「'+item.label+'」'))
     if (item.closed || item.archived) return action('open', item.archived ? '从归档恢复组件' : '重新打开组件')
     if (item.packageName) return action('applyPlugin', '检查并准备应用')
     return h(React.Fragment, null,
@@ -187,13 +197,23 @@ export function registerView(ctx, React, api, id='ensoul-component') {
   }))
 }
 
-export function registerSurface(ctx, React, api, {Modal,Button}) {
+export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
   const h = React.createElement
   const subscribe = listener => api.subscribe(listener)
   const useItem = id => React.useSyncExternalStore(subscribe, () => api.snapshot(id))
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
+  function ProjectMenu({item}) {
+    const anchorRef=React.useRef(null)
+    const [open,setOpen]=React.useState(false)
+    return h(React.Fragment,null,
+      h('button',{type:'button',style:{flex:'none'},ref:anchorRef,'aria-label':'组件操作',
+        'aria-haspopup':'menu','aria-expanded':open,onClick:()=>setOpen(!open)},'…'),
+      h(Menu,{anchor:null,anchorRef,open,portal:true,side:'bottom',onClose:()=>setOpen(false),
+        items:[{id:'develop',label:'开发组件'},{id:'removeUse',label:'从本会话移除「'+item.label+'」'}],
+        onSelect:id=>{setOpen(false);api[id](item.sessionId)}}))
+  }
   function Toolbar({item}) {
     const {sessionId,side} = item
     const fullChat = item.layout === 'full'
@@ -294,7 +314,7 @@ export function registerSurface(ctx, React, api, {Modal,Button}) {
         '正在预览上一版 · 返回当前版本'),
       item.error && h('div',{role:'alert'},item.error),
       h(Frame,{title:item.label || '组件预览',panelKey:item.key,sessionId:item.sessionId,html:item.html,
-        route:'/component-sessions',serve:serveFrame,readOnly:item.past}),
+        route:'/component-sessions',serve:serveFrame,readOnly:item.past,project:item.project}),
       item.layout==='side' && h(Handle,{item}))
   }
   // Render the original page once using DSH's session scope and the
@@ -320,27 +340,32 @@ export function registerSurface(ctx, React, api, {Modal,Button}) {
     const item = first || saved
     const ready = main && item && (entry || item.html) && !item.archived && !item.closed
     const initial = ready && first && entry
-    const blank = initial && hero
+    const blank = ready && hero && (initial || item.project)
     const side = ready && item.layout==='side' ? item.side || 'left' : undefined
     return h(React.Fragment,null,
       blank && h('div',{className:'ecs-page-tabs',role:'tablist'},
-        h('button',{type:'button',role:'tab','aria-selected':!!first.chat,onClick:()=>api.openChat(sessionId)},'对话'),
-        h('button',{type:'button',role:'tab','aria-selected':!first.chat,onClick:()=>api.closeChat(sessionId)},first.label)),
+        h('button',{type:'button',role:'tab','aria-selected':!!item.chat,onClick:()=>api.openChat(sessionId)},'对话'),
+        item.project ? api.uses().map(tab=>h('button',{key:tab.key,type:'button',role:'tab',
+          'aria-selected':!item.chat && tab.key===item.key,
+          onClick:()=>tab.key===item.key?api.closeChat(sessionId):api.use(sessionId,tab.key,false)},tab.label))
+          : h('button',{type:'button',role:'tab','aria-selected':!item.chat,onClick:()=>api.closeChat(sessionId)},item.label),
+        item.project && h(ProjectMenu,{item})),
       h('div',{className:'ecs-host',ref:host,'data-side':side,'data-ready':ready?'':undefined,
-      'data-page':main && entry?'':undefined,'data-first':initial?'':undefined,'data-draft':blank?(first.chat?'chat':'page'):undefined,
+      'data-page':main && entry?'':undefined,'data-first':initial?'':undefined,'data-draft':blank?(item.chat?'chat':'page'):undefined,
+      'data-project':ready && item.project?'':undefined,
       style:{'--ecs-width':(item?.width||420)+'px'}},
       h('div',{className:'ecs-conversation'},ready && item.layout && h(Toolbar,{item}), children,
         initial && h(api.form())),
-      ready && (entry ? h('section',{className:'ecs-component','aria-label':'组件',key:item.key},
+      ready && (entry ? h('section',{className:'ecs-component','aria-label':'组件',key:sessionId+':'+item.key},
         h(PluginPage,{entry,renderSlot}),item.layout==='side' && h(Handle,{item}))
-        : h(Preview,{key:item.key+':'+item.version+':'+Boolean(item.past),item})),
+        : h(Preview,{key:sessionId+':'+item.key+':'+item.version+':'+Boolean(item.past),item})),
       main && selecting && selecting===sessionId && h(Modal,{
-        open:true,title:'将这个会话移入组件管理器？',closeLabel:'取消',onClose:()=>api.choose(null),
+        open:true,title:'将这个会话移入组件列表？',closeLabel:'取消',onClose:()=>api.choose(null),
         description:'移入后，后续修改会写入独立目录。留在原工作区，组件文件会保存在当前项目。两种方式都会保留对话历史和原项目文件。',
         footer:h(React.Fragment,null,
           h(Button,{'data-modal-autofocus':'',onClick:()=>api.choose(null)},'取消'),
           h(Button,{variant:'outline',onClick:()=>api.choose('local')},'留在原工作区'),
-          h(Button,{variant:'primary',onClick:()=>api.choose('move')},'移入组件管理器')),
+          h(Button,{variant:'primary',onClick:()=>api.choose('move')},'移入组件列表')),
       })))
   }
   const disposePage=registerView(ctx,React,api,PAGE_VIEW)

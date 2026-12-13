@@ -38,7 +38,8 @@ export function createCatalog(folder) {
   async function read() {
     const saved = await json(file,{items:[]})
     const associations = saved.associations ?? await json(join(folder,'associations.json'),{})
-    return {version:2,items:saved.items.map(catalogEntry),deleted:saved.deleted || [],associations}
+    return {version:2,items:saved.items.map(catalogEntry),deleted:saved.deleted || [],associations,
+      grants:Array.isArray(saved.grants) ? saved.grants : []}
   }
   function change(work) {
     const job = pending.then(async()=>{
@@ -63,6 +64,7 @@ export function createCatalog(folder) {
       const entries = state.items
       const other = row => row.sessionId !== item.sessionId && row.key !== item.key
       if (entries.some(row => !other(row) && row.updatedAt > item.updatedAt)) return
+      state.grants = state.grants.filter(([id,key])=>id!==item.sessionId && !(item.archived && key===item.key))
       state.items = [item, ...entries.filter(other)].sort((a,b) => b.createdAt - a.createdAt)
     })
   }
@@ -73,7 +75,20 @@ export function createCatalog(folder) {
     if (!validKey(key) || ![true,false,'archived'].includes(value)) throw Error('组件关联无效。')
     return change(state=>{
       state.associations[key]=value
+      if (value!==true) state.grants=state.grants.filter(([,k])=>k!==key)
       return state.associations
+    })
+  }
+  // A use reference never moves the conversation or creates a developer binding.
+  function grant(sessionId,key,enabled) {
+    if (!validKey(key) || typeof sessionId!=='string' || !sessionId || typeof enabled!=='boolean') throw Error('会话或组件无效。')
+    return change(state=>{
+      const item=state.items.find(i=>i.key===key)
+      if (enabled && (state.items.some(i=>i.sessionId===sessionId) || item?.archived ||
+          state.associations[key]==='archived' || state.associations[key]===false)) throw Error('不能在这个会话中使用该组件。')
+      state.grants=state.grants.filter(([id,k])=>id!==sessionId || k!==key)
+      if (enabled) state.grants.push([sessionId,key])
+      return state.grants
     })
   }
   function erase({key,sessionId,updatedAt},cleanup) {
@@ -84,6 +99,7 @@ export function createCatalog(folder) {
       }
       // A managed plugin may have no editing session until the first message.
       await cleanup(row || {key,generated:/^[a-f0-9]{16}$/.test(key)})
+      state.grants=state.grants.filter(([,k])=>k!==key)
       if (row) {
         state.items = state.items.filter(i=>i!==row)
         state.deleted.push([key,sessionId])
@@ -94,6 +110,6 @@ export function createCatalog(folder) {
     })
   }
   const snapshot = ()=>pending.then(read)
-  return {put,erase,snapshot,associate,list:async()=>(await snapshot()).items,
+  return {put,erase,snapshot,associate,grant,list:async()=>(await snapshot()).items,
     associations:async()=>(await snapshot()).associations}
 }

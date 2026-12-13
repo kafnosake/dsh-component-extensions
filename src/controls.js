@@ -125,10 +125,11 @@ export function installControls() {
   })
 }
 
-export function serveFrame(ctx,sessionId,frame) {
+export function serveFrame(ctx,sessionId,frame,key) {
   const controller = new AbortController()
   const {signal} = controller
-  const send = (name,data={}) => ctx.connection.rpc.call('/component-sessions',name,{sessionId,...data},signal)
+  const token=key ? crypto.randomUUID() : undefined
+  const send = (name,data={}) => ctx.connection.rpc.call('/component-sessions',name,{sessionId,token,...data},signal)
   function invoke(input) {
     return new Promise(resolve=>{
       const {port1,port2} = new MessageChannel()
@@ -146,6 +147,7 @@ export function serveFrame(ctx,sessionId,frame) {
     })
   }
   async function listen() {
+    if (key && !(await send('activate',{key})).ok) return
     while (!signal.aborted && frame.isConnected) {
       try {
         const r = await send('listen')
@@ -160,6 +162,9 @@ export function serveFrame(ctx,sessionId,frame) {
       }
     }
   }
-  void listen()
-  return ()=>controller.abort()
+  void listen().catch(()=>{})
+  return ()=>{
+    controller.abort()
+    if (key) ctx.connection.rpc.call('/component-sessions','release',{sessionId,token},AbortSignal.timeout(4000)).catch(()=>{})
+  }
 }

@@ -25,7 +25,7 @@ test('managed gallery opens from the sidebar without a duplicated tab or a new e
   }
   const change=async action=>{
     await page.getByText('插件',{exact:true}).first().click()
-    await button('查看 组件管理器').click()
+    await button('查看 DSH 组件扩展').click()
     await button(action+' · 画廊').click()
   }
   await page.goto(url.href)
@@ -38,7 +38,7 @@ test('managed gallery opens from the sidebar without a duplicated tab or a new e
   await tab.waitFor()
   await tab.click()
   await page.getByText('图库',{exact:true}).first().waitFor()
-  await change('接入组件管理器')
+  await change('加入组件列表')
   await gallery.waitFor()
   await home()
   await page.getByText('图库',{exact:true}).first().waitFor({state:'hidden'})

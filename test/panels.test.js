@@ -21,6 +21,15 @@ async function fixture(t) {
   return root
 }
 
+test('the display name can change without changing the installed plugin identity',async()=>{
+  const json=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'))
+  const pkg=await json('../package.json')
+  assert.equal(pkg.name,'dsh-component-sessions')
+  assert.equal((await json('../locale/zh.json')).meta.title,'DSH 组件扩展')
+  assert.equal((await json('../locale/en.json')).meta.title,'DSH Component Extensions')
+  assert.equal(pkg.repository,'github:kafnosake/dsh-component-extensions')
+})
+
 test('a chosen icon travels with the component, custom designs accept geometry only',()=>{
   assert.equal(iconFromHtml(html).name,'timer')
   assert.equal(iconFor({label:'无限画布'}).name,'canvas')
@@ -118,7 +127,7 @@ test('the view list contains only unmanaged views and the open component, withou
 
 test('the app entry session knows management never requires a manifest patch',()=>{
   const policy=componentPolicy({session:{header:{cwd:'/tmp/画廊.ecs-plugin-'+key}}})
-  assert.match(policy,/接入组件管理器/)
+  assert.match(policy,/加入组件列表/)
   assert.match(policy,/无需.*dshComponent/)
 })
 

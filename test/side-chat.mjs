@@ -35,7 +35,7 @@ test('one live counter across component, resizable side chat and regular chat',a
   await page.getByRole('menuitem',{name:'删除组件',exact:true}).click()
   const deletion = page.getByRole('dialog',{name:/永久删除.*随手计数/})
   await deletion.waitFor()
-  assert.match(await deletion.innerText(),/组件管理器创建/)
+  assert.match(await deletion.innerText(),/组件扩展创建/)
   assert.equal(await deletion.getByRole('button',{name:'永久删除'}).count(),1)
   await page.keyboard.press('Escape')
   await deletion.waitFor({state:'hidden'})

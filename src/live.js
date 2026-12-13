@@ -58,7 +58,7 @@ export function installLiveTool(scope, allowed) {
     for (const listen of listeners.values()) listen(null)
     for (const job of requests.values()) job.finish(null,Error('组件服务已停止。'))
   },'component live controls')
-  return (method,data,signal) => {
+  const handle = (method,data,signal) => {
     const id = data?.sessionId
     if (typeof id !== 'string' || !allowed(scope.sessions.get(id))) return invalid
     const job = requests.get(id)
@@ -84,4 +84,9 @@ export function installLiveTool(scope, allowed) {
       if (job && !job.sent) job.deliver(deliver)
     })
   }
+  handle.cancel=id=>{
+    listeners.get(id)?.(null)
+    requests.get(id)?.finish(null,Error('当前组件已切换，请重新检查。'))
+  }
+  return handle
 }

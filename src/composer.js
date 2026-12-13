@@ -7,6 +7,12 @@ const css = `
 [data-conversation-variant="main"] [data-conversation-scroll] > [data-composer-seat]:has(.ecs-first) {
   display: block !important;
 }
+/* Before the first message DSH has no chat aside. Keep the native hero
+   composer visible even if the page plugin hid its seat with inline CSS. */
+[data-conversation-variant="main"] .ecs-host[data-project][data-page][data-draft=chat]
+  .ecs-conversation [data-conversation-scroll] > [data-composer-seat] {
+  display: flex !important;
+}
 .ecs-first {
   padding: 0 var(--dsh-composer-side-clearance, 20px) 18px;
   font-size: var(--dsh-content-font-size, 14px);

@@ -1,10 +1,10 @@
 {
   "name": "dsh-component-sessions",
   "version": "0.1.0",
-  "description": "DeepSeek Harness 组件管理器 · 对话创建组件，收纳插件页面，在侧栏边用边改。",
+  "description": "DSH 组件扩展 · 在 DeepSeek Harness 中用对话创建组件，拖到项目会话里使用，在侧栏继续开发。",
   "license": "MIT",
-  "repository": "github:kafnosake/dsh-component-sessions",
-  "homepage": "https://github.com/kafnosake/dsh-component-sessions#readme",
+  "repository": "github:kafnosake/dsh-component-extensions",
+  "homepage": "https://github.com/kafnosake/dsh-component-extensions#readme",
   "private": true,
   "icon": "icon.svg",
   "type": "module",
@@ -29,6 +29,7 @@
     "docs/gallery-chat.png",
     "docs/gallery-menu.png",
     "examples/shanse.html",
+    "examples/tidal.html",
     "LICENSE",
     "README.md"
   ],

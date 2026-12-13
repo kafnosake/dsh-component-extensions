@@ -37,7 +37,7 @@ export function isManaged(item, rules) {
 export function withDeclarations(views,definitions) {
   return views.map(view=>{
     const meta = definitions.find(d=>d.module===view.module && d.view===view.id)
-    return meta ? {...view,automatic:meta.library===true,icon:meta.icon} : view
+    return meta ? {...view,automatic:meta.library===true,icon:meta.icon,...(meta.tools?.length?{tools:meta.tools}:{})} : view
   })
 }
 
@@ -68,14 +68,14 @@ export function viewRoster(source,registered) {
   const stop=source.subscribe(()=>{
     if (source.getSnapshot()!==published) update()
   })
-  function sync(rows,ownerKey,page) {
+  function sync(rows,ownerKey,page,granted=new Set()) {
     // If the removed plugin was already invisible DSH may skip publishing
     // a new snapshot. Do not bring a removed view back on release.
     const live=registered()
     original=original.filter(tab=>live.has(tab.id))
     pageId=live.has(PAGE_VIEW) ? page : undefined
     active=ownerKey && rows.find(row=>row.managed && row.key===ownerKey)?.id
-    hidden=new Set(rows.filter(row=>row.managed && row.key!==ownerKey &&
+    hidden=new Set(rows.filter(row=>row.managed && row.key!==ownerKey && !granted.has(row.key) &&
       row.id!=='chat' && row.id!=='trajectory').map(row=>row.id))
     update()
   }
@@ -85,7 +85,7 @@ export function viewRoster(source,registered) {
 // At very small widths DSH can still put the active tab into More. Use the
 // native menu renderer with only non-library entries. The original slot and
 // its navigation actions remain live and return on plugin disposal.
-function filterMore(ctx,React,rows) {
+function filterMore(ctx,React,rows,grants) {
   const name='conversation.session.header.views.actions'
   const id='entry-customization'
   return ctx.slots.inject(name,()=>{
@@ -101,7 +101,8 @@ function filterMore(ctx,React,rows) {
       const priority=(native.options.priority ?? 0)-1
       if (ctx.slots.entries(name).some(e=>e.options.id===id && e.options.priority===priority)) return
       dispose=ctx.slots.register({name,id,priority,locale:native.locale,inject:native.inject},function Menu(props) {
-        const managed=new Set(rows().filter(row=>row.managed).map(row=>row.id))
+        const visible=grants()
+        const managed=new Set(rows().filter(row=>row.managed && !visible.has(row.key)).map(row=>row.id))
         const entries=props.entries.filter(entry=>!managed.has(entry.id) && entry.id!=='ensoul-component' && entry.id!==PAGE_VIEW)
         return React.createElement(native.component,{...props,entries})
       })
@@ -112,9 +113,9 @@ function filterMore(ctx,React,rows) {
   })
 }
 
-export function connectHeader(ctx,React,rows,ownerKey,page) {
+export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set()) {
   const selectors = new Map()
-  const releaseMenu=filterMore(ctx,React,rows)
+  const releaseMenu=filterMore(ctx,React,rows,grants)
   let roster
   const release = ctx.slots.inject('conversation.session.header.actions',()=>{
     const header = ctx.slots.entriesOfSlot?.('conversation.session.header')?.[0]
@@ -124,7 +125,7 @@ export function connectHeader(ctx,React,rows,ownerKey,page) {
     if (!face?.selectView) return
     if (source?.getSnapshot && source.subscribe && source.set) {
       roster=viewRoster(source,()=>new Set(ctx.slots.entries('conversation.view').map(v=>v.options.id)))
-      roster.sync(rows(),ownerKey(),page()?.options.id)
+      roster.sync(rows(),ownerKey(),page()?.options.id,grants())
     }
     // Share the session's already mounted conversation store. No duplicate
     // header, additional controls, or global changes to DSH slot registrations.
@@ -142,7 +143,7 @@ export function connectHeader(ctx,React,rows,ownerKey,page) {
     return ()=>{ roster?.dispose(); roster=undefined; selectors.clear(); unregister() }
   })
   return {
-    sync(){ roster?.sync(rows(),ownerKey(),page()?.options.id) },
+    sync(){ roster?.sync(rows(),ownerKey(),page()?.options.id,grants()) },
     select(sessionId,id){
       const select = selectors.get(sessionId)
       if (!select || !id) return false

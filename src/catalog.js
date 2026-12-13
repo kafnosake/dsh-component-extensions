@@ -42,6 +42,14 @@ export function workspaceRows(items, spaces, sessions = {}) {
   return rows
 }
 
+// The chooser targets directories. A named sibling can keep a directory
+// visible in the tree, but does not turn an editor directory into a project.
+export function editorSpaces(items,spaces) {
+  const paths=new Map(items.filter(i=>i.cwd && i.sessionId && !i.originCwd &&
+    /\.ecs-(?:plugin-)?[0-9a-f]{16}$/.test(canonical(i.cwd))).map(i=>[i.sessionId,canonical(i.cwd)]))
+  return spaces.filter(w=>w.path && w.sessionIds.some(id=>paths.get(id)===canonical(w.path))).map(w=>w.workspaceId)
+}
+
 export function componentState(item, selectedId) {
   if (item.archived || item.removed) return 'archived'
   return selectedId && item.sessionId === selectedId ? 'current' : 'listed'
@@ -54,7 +62,7 @@ export function deletionCopy(item) {
   if (!item.file && !item.generated) {
     const plugin = item.packageName || item.module
     return {
-      action:'移出组件管理器',title:'将' + name + '移出组件管理器？',confirm:'移出组件管理器',busy:'正在移出…',
+      action:'移出组件列表',title:'将' + name + '移出组件列表？',confirm:'移出组件列表',busy:'正在移出…',
       message:'这是插件「' + plugin + '」提供的页面。只删除管理记录，恢复原入口。插件、开发副本和对话记录都会保留。',
     }
   }
@@ -66,7 +74,7 @@ export function deletionCopy(item) {
       message:'这是独立安装的组件。将卸载对应插件，删除管理记录和本机的组件文件。' + history + '已导出的安装包保留。',
     }
   }
-  const source = project ? '这是由已有会话创建的组件。' : '这个组件由组件管理器创建。'
+  const source = project ? '这是由已有会话创建的组件。' : '这个组件由 DSH 组件扩展创建。'
   const plugin = item.installed ? '，并卸载对应的独立插件' : item.standalone ? '，如已安装对应的独立插件，也会一并卸载' : ''
   return {
     action:'删除组件',title:'永久删除组件' + name + '？',confirm:'永久删除',busy:'正在删除…',
