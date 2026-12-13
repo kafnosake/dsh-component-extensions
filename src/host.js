@@ -24,7 +24,7 @@ export function componentPolicy({ session }, bindings, directory) {
   const kind = createdHere.exec(basename(cwd))
   const key = bindings?.get(session.id)
   if (!kind && !key) return ''
-  if (!key && kind[2]) return '这是插件入口开发会话。接入组件库、解除管理由「插件 → 组件库」本地控制，无需改写 package.json 或添加 dshComponent。接入后从左侧「组件」打开，普通会话的标签栏和更多菜单都不显示受管页面。仅为调整入口时请说明操作，不要创建副本或要求覆盖原插件。用户要求修改功能时，先核对其引用的插件及实际版本，在当前工作区的 plugin/ 目录创建或复用开发副本。不要复制密钥、用户数据、node_modules，或覆盖已有修改。缺少源码时说明。仅改变副本，报告验证结果。应用到运行中插件前需用户明确确认。'
+  if (!key && kind[2]) return '这是插件入口开发会话。接入组件管理器、解除管理由「插件 → 组件管理器」本地控制，无需改写 package.json 或添加 dshComponent。接入后从左侧「组件」打开，普通会话的标签栏和更多菜单都不显示受管页面。仅为调整入口时请说明操作，不要创建副本或要求覆盖原插件。用户要求修改功能时，先核对其引用的插件及实际版本，在当前工作区的 plugin/ 目录创建或复用开发副本。不要复制密钥、用户数据、node_modules，或覆盖已有修改。缺少源码时说明。仅改变副本，报告验证结果。应用到运行中插件前需用户明确确认。'
   const file = key ? '.dsh-components/' + key + '/index.html' : 'component.html'
   return '这是可交互组件会话。用户提出组件需求时，使用文件工具在当前目录创建或更新 ' + file +
     '（预览自动读取），不要只在聊天中展示代码。使用单个完整 HTML 文件，内联 CSS 与 JavaScript。为页面提供简短的 title。可按用户需求用 localStorage 或 IndexedDB 保存本组件数据，修改界面时保留已有数据。需要访问 API 时在 head 内用 <meta name="dsh-connect" content="https://api.example.com"> 声明用户需要的具体源，多个用空格分隔，使用浏览器 fetch，服务端须允许 CORS。不访问 DSH 宿主。后续修改先读取该文件并保留已有功能。' +

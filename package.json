@@ -1,7 +1,7 @@
 {
   "name": "dsh-component-sessions",
   "version": "0.1.0",
-  "description": "DeepSeek Harness 组件库 · 对话创建组件，收纳插件页面，在侧栏边用边改。",
+  "description": "DeepSeek Harness 组件管理器 · 对话创建组件，收纳插件页面，在侧栏边用边改。",
   "license": "MIT",
   "repository": "github:kafnosake/dsh-component-sessions",
   "homepage": "https://github.com/kafnosake/dsh-component-sessions#readme",

@@ -118,7 +118,7 @@ test('the view list contains only unmanaged views and the open component, withou
 
 test('the app entry session knows management never requires a manifest patch',()=>{
   const policy=componentPolicy({session:{header:{cwd:'/tmp/画廊.ecs-plugin-'+key}}})
-  assert.match(policy,/接入组件库/)
+  assert.match(policy,/接入组件管理器/)
   assert.match(policy,/无需.*dshComponent/)
 })
 

@@ -335,12 +335,12 @@ export function registerSurface(ctx, React, api, {Modal,Button}) {
         h(PluginPage,{entry,renderSlot}),item.layout==='side' && h(Handle,{item}))
         : h(Preview,{key:item.key+':'+item.version+':'+Boolean(item.past),item})),
       main && selecting && selecting===sessionId && h(Modal,{
-        open:true,title:'将这个会话移入组件库？',closeLabel:'取消',onClose:()=>api.choose(null),
+        open:true,title:'将这个会话移入组件管理器？',closeLabel:'取消',onClose:()=>api.choose(null),
         description:'移入后，后续修改会写入独立目录。留在原工作区，组件文件会保存在当前项目。两种方式都会保留对话历史和原项目文件。',
         footer:h(React.Fragment,null,
           h(Button,{'data-modal-autofocus':'',onClick:()=>api.choose(null)},'取消'),
           h(Button,{variant:'outline',onClick:()=>api.choose('local')},'留在原工作区'),
-          h(Button,{variant:'primary',onClick:()=>api.choose('move')},'移入组件库')),
+          h(Button,{variant:'primary',onClick:()=>api.choose('move')},'移入组件管理器')),
       })))
   }
   const disposePage=registerView(ctx,React,api,PAGE_VIEW)

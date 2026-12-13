@@ -5,14 +5,14 @@ export function registerSettings(ctx,React,Button,api) {
   function Settings() {
     const entries = React.useSyncExternalStore(api.subscribe, api.getRows)
     const [pending,setPending] = React.useState('')
-    return h('section',{'aria-label':'组件库',style:{paddingBlock:14}},
-      h('h3',{style:{fontSize:16,fontWeight:600,margin:0}},'组件库'),
+    return h('section',{'aria-label':'组件管理器',style:{paddingBlock:14}},
+      h('h3',{style:{fontSize:16,fontWeight:600,margin:0}},'组件管理器'),
       h('p',{style:{fontSize:13,lineHeight:1.6,margin:'6px 0 14px',color:'var(--dsw-alias-label-secondary)'}},
         '接入后只从左侧「组件」打开。解除管理后恢复原入口。'),
       !entries.length && h('p',null,'暂无可接入的顶部插件。'),
       entries.map(row=>{
         const {color,path} = iconFor(row)
-        const label = row.managed ? '解除管理' : '接入组件库'
+        const label = row.managed ? '解除管理' : '接入组件管理器'
         return h('div',{key:row.key,style:{display:'flex',alignItems:'center',gap:11,paddingBlock:12,
           borderTop:'1px solid var(--dsw-alias-border-l3, #8883)'}},
           h('svg',{viewBox:'0 0 24 24',width:24,height:24,fill:'none',stroke:'white',strokeWidth:1.8,

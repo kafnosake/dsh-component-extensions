@@ -54,8 +54,8 @@ export function deletionCopy(item) {
   if (!item.file && !item.generated) {
     const plugin = item.packageName || item.module
     return {
-      action:'移出组件库',title:'将' + name + '移出组件库？',confirm:'移出组件库',busy:'正在移出…',
-      message:'这是插件「' + plugin + '」提供的页面。只删除组件库记录，恢复原入口。插件、开发副本和对话记录都会保留。',
+      action:'移出组件管理器',title:'将' + name + '移出组件管理器？',confirm:'移出组件管理器',busy:'正在移出…',
+      message:'这是插件「' + plugin + '」提供的页面。只删除管理记录，恢复原入口。插件、开发副本和对话记录都会保留。',
     }
   }
   const project = item.file && (item.originCwd || item.file !== 'component.html')
@@ -63,14 +63,14 @@ export function deletionCopy(item) {
   if (item.imported || !item.file) {
     return {
       action:'卸载独立组件',title:'卸载独立组件' + name + '？',confirm:'确认卸载',busy:'正在卸载…',
-      message:'这是独立安装的组件。将卸载对应插件，删除组件库记录和本机的组件文件。' + history + '已导出的安装包保留。',
+      message:'这是独立安装的组件。将卸载对应插件，删除管理记录和本机的组件文件。' + history + '已导出的安装包保留。',
     }
   }
-  const source = project ? '这是由已有会话创建的组件。' : '这是在组件库创建的组件。'
+  const source = project ? '这是由已有会话创建的组件。' : '这个组件由组件管理器创建。'
   const plugin = item.installed ? '，并卸载对应的独立插件' : item.standalone ? '，如已安装对应的独立插件，也会一并卸载' : ''
   return {
     action:'删除组件',title:'永久删除组件' + name + '？',confirm:'永久删除',busy:'正在删除…',
-    message:source + '将删除组件库记录和组件文件' + plugin + '。' + history + '删除后无法撤销。',
+    message:source + '将删除管理记录和组件文件' + plugin + '。' + history + '删除后无法撤销。',
   }
 }
 
