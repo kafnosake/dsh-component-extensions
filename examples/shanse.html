@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>山色</title>
+<meta name="dsh-icon" content="custom" data-color="#217c76" data-path="M2 19L10 5L14 12L17 8L22 19ZM7 11L10 13L13 10"/>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#14243b;color:white;font:15px system-ui,"Microsoft YaHei",sans-serif}
+  canvas,main{position:fixed;inset:0;width:100%;height:100%}
+  canvas{object-fit:cover}
+  main{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:clamp(20px,5vw,64px)}
+  header,nav,button{display:flex;align-items:center}
+  header{gap:12px;text-shadow:0 1px 8px #0003}
+  header span{font-size:21px;letter-spacing:.14em;font-weight:600}
+  small{font-size:10px;letter-spacing:.24em;opacity:.85;border-left:1px solid #fff8;padding-left:15px}
+  nav{align-self:center;background:#070f1c9c;backdrop-filter:blur(16px);padding:5px;gap:2px;border-radius:60px;border:1px solid #ffffff38}
+  button{background:transparent;color:#fff;border:0;font:inherit;font-weight:500;gap:9px;cursor:pointer;
+    height:42px;justify-content:center;padding:0 clamp(12px,3vw,25px);border-radius:32px;white-space:nowrap}
+  button:before{content:"";width:15px;height:15px;border-radius:50%;background:var(--swatch);border:1px solid #fff5}
+  button:hover{background:#fff2}
+  button[aria-pressed=true]{background:#fff;color:#202635}
+  @media(max-width:400px){small{display:none}button{font-size:13px;gap:4px;padding:0 8px}}
+</style>
+</head>
+<body>
+<canvas width="1800" height="1120" aria-label="山峦与湖面的风景"></canvas>
+<main>
+  <header>
+    <svg width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round">
+      <path d="M2 24L14 4 19 13 23 8 32 24Z M9 13L14 16 18 12 M19 13L13 24"/>
+    </svg>
+    <span>山色</span><small>SHAN SE</small>
+  </header>
+  <nav aria-label="选择景色">
+    <button style="--swatch:linear-gradient(#00a9b7,#f1e4b1)">晨雾</button>
+    <button style="--swatch:linear-gradient(#cf4068,#ffba56)">落日</button>
+    <button style="--swatch:linear-gradient(#3941ba,#78caff)">星夜</button>
+  </nav>
+</main>
+<script>
+const canvas=document.querySelector('canvas'), c=canvas.getContext('2d')
+const W=canvas.width,H=canvas.height,water=766, TAU=2*Math.PI
+const buttons=[...document.querySelectorAll('button')]
+const colors=[
+  ['#087e99','#83d5d3','#fff2c9','#fffcde','#88c1bd','#5ca4ae','#348999','#146579','#0e4957','#063743','#052231'],
+  ['#79396d','#f07563','#ffcb78','#fff5b7','#ee8963','#de6559','#b84550','#732e50','#452445','#291d38','#161328'],
+  ['#080e35','#2747a7','#e9acd5','#fdfff9','#9893dd','#6965c6','#43429b','#282b77','#141e59','#10143b','#080d22']
+]
+let frame,seed
+const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+function gradient(y,h,values){
+  const g=c.createLinearGradient(0,y,0,h)
+  values.forEach((v,i)=>g.addColorStop(i/(values.length-1),v))
+  return g
+}
+function disk(x,y,r,fill){
+  c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=fill;c.fill()
+}
+function pine(x,y,h,fill){
+  c.fillStyle=fill;c.fillRect(x-h*.012,y-h,h*.024,h*1.04)
+  c.beginPath()
+  for(let i=0;i<13;i++){
+    const w=h*(.013+.0085*i)*(.75+random()*.45),b=y-h+i*h*.063
+    c.moveTo(x,b);c.lineTo(x-w,b+h*.16);c.lineTo(x,b+h*.13);c.lineTo(x+w,b+h*.16);c.closePath()
+  }
+  c.fill()
+}
+function ridge(points,color,roughness,trees){
+  let line=points.map((y,i)=>[i*W/(points.length-1),y])
+  for(let i=0;i<8;i++){
+    const out=[line[0]]
+    for(let j=1;j<line.length;j++){
+      const [x,y]=line[j-1],[a,b]=line[j]
+      out.push([(x+a)*.5,(b+y)*.5+(random()-.5)*roughness],[a,b])
+    }
+    line=out;roughness*=.57
+  }
+  c.fillStyle=color;c.beginPath();c.moveTo(0,H)
+  for(const [x,y] of line)c.lineTo(x,y)
+  c.lineTo(W,H);c.closePath();c.fill()
+  if(trees) for(let i=0;i<line.length;i+=3){
+    const [x,y]=line[i]
+    pine(x,y+4,4+random()**3*trees,color)
+  }
+}
+function paint(index){
+  cancelAnimationFrame(frame)
+  seed=4917
+  const p=colors[index],night=index===2
+  c.fillStyle=gradient(0,water,p.slice(0,3));c.fillRect(0,0,W,H)
+  const glow=c.createRadialGradient(1020,427,50,1020,427,530)
+  glow.addColorStop(0,p[3]+'88');glow.addColorStop(1,p[3]+'00')
+  c.fillStyle=glow;c.fillRect(0,0,W,water)
+  if(night){
+    for(let i=0;i<2200;i++){
+      const x=random()*W,y=random()*580
+      c.globalAlpha=.2+random()*.8;disk(x,y,random()**6*1.7+.4,'#fff')
+    }
+    c.globalAlpha=1
+  }
+  disk(1020,412,night?68:123,p[3])
+  if(!night){
+    c.strokeStyle=p[9];c.lineWidth=3
+    for(const [x,y,s] of [[715,290,15],[780,255,22],[812,309,9],[680,335,8],[1150,340,8]]){
+      c.beginPath();c.moveTo(x-s,y-4);c.quadraticCurveTo(x-4,y-5,x,y+4);c.quadraticCurveTo(x+2,y-3,x+s,y-6);c.stroke()
+    }
+    for(let i=0;i<68;i++){
+      c.fillStyle='#fff4';c.fillRect(random()*W,430+random()*125,random()*240,random()*5)
+    }
+  }
+  ridge([395,470,374,481,412,493,548,489,374,308,451],p[4],64)
+  ridge([334,369,451,472,537,560,597,496,460,525,475],p[5],68)
+  ridge([593,482,520,586,591,654,611,565,583,429,369],p[6],50,13)
+  ridge([422,530,593,616,679,685,731,673,604,567,522],p[7],26,19)
+  ridge([580,619,667,735,743,787,729,707,657,616,575],p[8],26,32)
+  c.fillStyle=gradient(water,H,[p[2],p[5],p[8]]);c.fillRect(0,water,W,H-water)
+  for(let y=water;y<H;y+=2){
+    const r=(y-water)/(H-water)
+    c.globalAlpha=.45-r*.22
+    c.drawImage(canvas,0,water-(y-water)-4,W,2,(random()-.5)*r*60,y,W,2)
+    c.globalAlpha=.72*(1-r)
+    const x=1020+(random()-.5)*(100+r*300)
+    c.fillStyle=p[3];c.fillRect(x-28,y,18+random()*60,2)
+  }
+  c.globalAlpha=1
+  ridge([681,726,809,837,889,1210,950,883,843,763,719],p[9],26,65)
+  ridge([741,814,880,950,1053,1185,1099,1046,997,860,808],p[10],34,90)
+  for(const [x,y,h] of [[276,951,370],[353,949,273],[388,966,155],[1317,1100,158],[1432,1062,286],[1537,990,523],[1657,948,287]])pine(x,y,h,p[10])
+  const pixels=c.getImageData(0,0,W,H)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const n=(random()-.5)*13
+    for(let j=0;j<3;j++)pixels.data[i+j]+=n
+  }
+  c.putImageData(pixels,0,0)
+  if(night && !matchMedia('(prefers-reduced-motion: reduce)').matches)shootingStars()
+}
+function shootingStars(){
+  const sky=c.getImageData(0,0,W,370), start=performance.now()
+  function draw(now){
+    c.putImageData(sky,0,0)
+    for(const [delay,left,top] of [[0,990,55],[750,1370,90],[2210,782,54]]){
+      const t=((now-start-delay)%4200)/1050
+      if(t<0||t>1)continue
+      const x=left-410*t,y=top+219*t
+      const trail=c.createLinearGradient(x,y,x+185,y-99)
+      trail.addColorStop(0,'#fff');trail.addColorStop(1,'#fff0')
+      c.globalAlpha=Math.sin(t*Math.PI);c.strokeStyle=trail;c.lineWidth=3
+      c.beginPath();c.moveTo(x,y);c.lineTo(x+185,y-99);c.stroke();disk(x,y,3,'white')
+    }
+    c.globalAlpha=1
+    frame=requestAnimationFrame(draw)
+  }
+  frame=requestAnimationFrame(draw)
+}
+function select(i){
+  buttons.forEach((b,n)=>b.setAttribute('aria-pressed',n===i))
+  paint(i)
+  try{localStorage.setItem('scene',i)}catch{}
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i))
+let last
+try{last=Number(localStorage.getItem('scene'))}catch{}
+select(buttons[last]?last:0)
+</script>
+</body>
+</html>

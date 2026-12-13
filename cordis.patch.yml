@@ -1,0 +1,4 @@
+- insert:
+    - id: component-sessions
+      name: dsh-component-sessions
+      config: {}

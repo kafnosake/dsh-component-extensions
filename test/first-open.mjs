@@ -1,0 +1,51 @@
+// Run on the second disposable web profile. There is deliberately no
+// development session for dsh-image-gen in this profile.
+import {createRequire} from 'node:module'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+
+test('a managed view opens directly from settings, even when the last session was blank',async t=>{
+  const url = new URL(process.env.ECS_TEST_WEB_URL)
+  assert.equal(url.origin,'http://127.0.0.1:18370')
+  const {chromium}=createRequire(import.meta.url)('playwright-core')
+  const browser=await chromium.launch({channel:'msedge',headless:true})
+  t.after(()=>browser.close())
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1450,height:840}})
+  page.setDefaultTimeout(11000)
+  await page.goto(url.href)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const primary=page.locator('[data-conversation-variant=main][data-conversation-session]').first()
+  await primary.waitFor()
+  if (await primary.getAttribute('data-content-phase')!=='hero') {
+    await page.getByRole('button',{name:/^新会话/}).first().click()
+    await page.locator('[data-conversation-variant=main][data-content-phase=hero]').waitFor()
+  }
+  const id=await primary.getAttribute('data-conversation-session')
+  await page.getByText('插件',{exact:true}).first().click()
+  await button('查看 组件库').click()
+  await page.getByRole('button',{name:/^(接入组件库|解除管理) · 画廊$/}).waitFor()
+  if (await button('接入组件库 · 画廊').count()) await button('接入组件库 · 画廊').click()
+  await button('画廊').click()
+  await page.getByText('图库',{exact:true}).first().waitFor({timeout:3600})
+  assert.equal(await page.getByText('图库',{exact:true}).count(),1)
+  const gallery=page.locator('.ecs-component')
+  assert.ok((await gallery.boundingBox()).height>360,'visible component')
+  assert.equal(await primary.getAttribute('data-conversation-session'),id)
+  const field=page.getByRole('textbox',{name:'修改需求'})
+  const chat=page.getByRole('tab',{name:'对话',exact:true})
+  assert.equal(await field.count(),0)
+  await chat.click()
+  await field.fill('未发送')
+  assert.equal(await page.getByText('图库',{exact:true}).count(),1)
+  assert.ok((await field.boundingBox()).x<(await gallery.boundingBox()).x)
+  await button('收起侧边对话').click()
+  await field.waitFor({state:'hidden'})
+  await chat.click()
+  assert.ok(!await page.evaluate(()=>JSON.parse(localStorage.getItem('dsh-component-sessions.v1')).items.some(i=>i.id==='gallery')))
+  await field.press('Escape')
+  await field.waitFor({state:'hidden'})
+  await button('画廊').click()
+  await chat.click()
+  await field.waitFor()
+  assert.equal(await field.inputValue(),'未发送')
+})

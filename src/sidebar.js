@@ -1,0 +1,349 @@
+import { componentState, deletionCopy, pendingLabel } from './catalog.js'
+import { iconFor } from './icons.js'
+
+// DSH 0.3's expanded scrollport places navigation in row 2 and workspaces
+// in row 4. Let the intervening spacer grow only while our section is present.
+const css = `
+[data-sidebar-scrollport]:has(> .ecs-nav) { grid-template-rows: 8px max-content max-content max-content; }
+.ecs-nav {
+  grid-area: 3 / 2; min-width: 0; margin-bottom: 8px; user-select: none;
+  --ecs-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 7%, transparent));
+  --ecs-sub: var(--dsw-alias-label-secondary, inherit);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+.ecs-nav [hidden] { display: none; }
+.ecs-nav button {
+  display: flex; align-items: center; justify-content: center; gap: var(--dsh-sidebar-label-gap, 6px);
+  border: 0; background: transparent; color: inherit; padding: 0; margin: 0; font: inherit;
+  height: 28px; width: 28px; flex: none; cursor: pointer; border-radius: var(--dsw-radius-sm, 6px);
+}
+.ecs-nav button:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #6397ef); outline-offset: -2px; }
+.ecs-nav svg { flex: none; }
+.ecs-nav .ecs-line { display: flex; align-items: center; min-width: 0; gap: 2px; }
+.ecs-nav .ecs-head { height: 32px; color: var(--ecs-sub); }
+.ecs-nav .ecs-title { font-size: 14px; color: var(--dsw-alias-label-tertiary, inherit); }
+.ecs-nav .ecs-title[aria-expanded=false] svg { transform: rotate(-90deg); }
+.ecs-nav .ecs-main {
+  flex: 1; width: auto; min-width: 0; justify-content: flex-start; height: 32px;
+  padding-inline-start: var(--dsh-sidebar-row-padding, 12px);
+}
+.ecs-nav .ecs-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ecs-nav .ecs-item {
+  margin: 2px 3px 0; border-radius: var(--dsw-radius-md, 9px); font-size: 14px;
+}
+.ecs-nav .ecs-item .ecs-main { padding-inline-start: calc(var(--dsh-sidebar-row-padding, 12px) - 3px); }
+.ecs-nav .ecs-item .ecs-main[data-pending]::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin-left: 2px; border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary, #4777ee);
+}
+.ecs-nav .ecs-directory { max-height: 36dvh; overflow-y: auto; }
+.ecs-nav .ecs-history-list { color: var(--ecs-sub); border-bottom: 1px solid var(--dsw-alias-border-l3, #8883); padding-bottom: 6px; }
+.ecs-nav .ecs-history-list .ecs-line { font-size: 13px; }
+.ecs-nav .ecs-history[aria-expanded=true], .ecs-nav .ecs-item:has([aria-current=page], [aria-expanded=true]) { background: var(--ecs-hover); }
+.ecs-nav .ecs-item svg { color: var(--ecs-sub); }
+.ecs-nav [aria-current=page] svg { color: var(--dsw-alias-state-business-primary, #6397ef); }
+.ecs-nav .ecs-name {
+  width: 100%; min-width: 0; height: 30px; padding: 0 8px; margin: 1px 0; font: inherit;
+  color: inherit; background: var(--dsw-alias-bg-base, Canvas); border: 0; border-radius: var(--dsw-radius-sm, 6px);
+  outline: 1px solid var(--dsw-alias-state-business-primary, #6397ef); outline-offset: -1px;
+}
+.ecs-options {
+  position: fixed; inset: auto; margin: 0; padding: 4px; width: 156px; border: none;
+  color: var(--dsw-alias-label-primary, CanvasText); background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, Canvas));
+  border-radius: var(--dsw-radius-lg, 12px); box-shadow: 0 0 0 1px var(--dsw-alias-border-l3, #8883), 0 5px 20px #0002;
+}
+.ecs-options button {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; border: none;
+  font: inherit; font-size: 14px; background: none; color: inherit; padding: 0 10px;
+  border-radius: var(--dsw-radius-md, 8px); cursor: pointer;
+}
+.ecs-options button:is(:hover,:focus-visible) { background: var(--dsw-alias-interactive-bg-hover, #8882); outline: none; }
+.ecs-options button.ecs-delete { color:var(--dsw-alias-label-error, light-dark(#be3236, #ff8585)); }
+@media (hover:hover) {
+  .ecs-nav .ecs-item:hover, .ecs-nav button:not(.ecs-main):hover { background: var(--ecs-hover); }
+  .ecs-nav .ecs-title:hover { color: var(--dsw-alias-label-primary, inherit); }
+  .ecs-nav .ecs-item:not(:hover):not(:focus-within) .ecs-more[aria-expanded=false] { opacity: 0; }
+}
+`
+
+const paths = {
+  expand: 'm4 6 4 4 4-4',
+  add: 'M8 2.5v11M2.5 8h11',
+  more: 'M3 8h.15M8 8h.15M13 8h.15',
+  rename: 'M10.5 3.5 12 2l2 2-1.5 1.5m-2-2-8 8-.5 2.5 2.5-.5 8-8m-2-2 2 2',
+  archive: 'M2 5h12M3 5v8h10V5M2 2h12v3H2zM6 8h4',
+  delete: 'M2 4h12M6 4V2h4v2m-7 0 1 10h8l1-10M6.5 7v4M9.5 7v4',
+  history: 'M2 3v4h4M2 7a6 6 0 1 1 1 4.5M8 5v3l2 1',
+  panel: 'M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM2.5 6h11M6 6v7.5',
+}
+
+function node(tag, className) {
+  const el = document.createElement(tag)
+  if (className) el.className = className
+  return el
+}
+
+function button(icon, title, action, className = '', label = '') {
+  const el = node('button', className)
+  el.type = 'button'
+  el.title = title
+  el.setAttribute('aria-label', title)
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  const path = document.createElementNS(ns, 'path')
+  path.setAttribute('d', paths[icon])
+  for (const [key, value] of Object.entries({
+    'aria-hidden': 'true', width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none',
+    stroke: 'currentColor', 'stroke-width': icon === 'more' ? '2' : '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  })) svg.setAttribute(key, value)
+  svg.append(path)
+  if (label) {
+    const text = node('span')
+    text.textContent = label
+    el.append(text)
+  }
+  if (icon === 'expand') el.append(svg)
+  else el.prepend(svg)
+  el.addEventListener('click', action)
+  return el
+}
+
+export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestore, onDelete, onRename }) {
+  const style = node('style')
+  style.textContent = css
+  document.head.append(style)
+  const root = node('section', 'ecs-nav')
+  root.setAttribute('aria-label', '组件')
+  const head = node('div', 'ecs-line ecs-head')
+  const list = node('div', 'ecs-directory')
+  const archived = node('div', 'ecs-directory ecs-history-list')
+  archived.setAttribute('role','group')
+  archived.setAttribute('aria-label','已归档')
+  let folded = false
+  let restoring = false
+  let disposed = false
+  let last = ''
+  let lastRows = ''
+  let dismissMenu
+
+  function sync() {
+    list.hidden = folded
+    history.hidden = !archived.childElementCount
+    archived.hidden = !restoring
+    title.setAttribute('aria-expanded', String(!folded))
+    history.setAttribute('aria-expanded', String(restoring))
+  }
+
+  const title = button('expand', '组件', () => {
+    folded = !folded
+    restoring = false
+    sync()
+  }, 'ecs-main ecs-title', '组件')
+  const history = button('history', '已归档', () => {
+    restoring = !restoring
+    sync()
+  }, 'ecs-history')
+  const add = button('add', '新建组件', () => {
+    restoring = folded = false
+    sync()
+    onNew()
+  })
+  head.append(title, history, add)
+  root.append(head, archived, list)
+  sync()
+
+  async function restore(key) {
+    if (!await onRestore(key) || disposed) return
+    restoring = folded = false
+    sync()
+  }
+
+  function editName(row, key, label) {
+    const input = node('input', 'ecs-name')
+    input.setAttribute('aria-label', '组件名称')
+    input.value = label
+    input.maxLength = 64
+    const original = [...row.children]
+    let done = false
+    function finish(cancel) {
+      if (done) return
+      done = true
+      const name = input.value.trim()
+      row.replaceChildren(...original)
+      if (!cancel && name && name !== label) onRename(key, name)
+    }
+    input.addEventListener('keydown', event => {
+      if (event.isComposing) return
+      if (event.key === 'Enter' || event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        finish(event.key === 'Escape')
+      }
+    })
+    input.addEventListener('blur', () => finish(false))
+    row.replaceChildren(input)
+    input.select()
+  }
+
+  function options(row, item, inArchive) {
+    const {key,label} = item
+    const more = button('more', label + ' 的更多操作', () => {
+      dismissMenu?.()
+      const menu = node('div', 'ecs-options')
+      menu.popover = 'auto'
+      menu.setAttribute('role', 'menu')
+      menu.setAttribute('aria-label', label)
+      const close = () => {
+        if (!menu.isConnected) return
+        window.removeEventListener('resize', close)
+        root.parentElement?.removeEventListener('scroll', close)
+        more.setAttribute('aria-expanded', 'false')
+        menu.remove()
+        if (dismissMenu === close) dismissMenu = undefined
+      }
+      dismissMenu = close
+      const action = (icon, text, run) => {
+        const el = button(icon, text, () => { close(); more.focus(); run() }, icon==='delete'?'ecs-delete':'', text)
+        el.setAttribute('role', 'menuitem')
+        menu.append(el)
+      }
+      if (inArchive) action('history','恢复',()=>restore(key))
+      else {
+        if (item.sessionId) action('rename', '重命名', () => editName(row, key, label))
+        action('archive','归档',async()=>{ await onArchive(key); history.focus() })
+      }
+      action('delete',deletionCopy(item).action,()=>onDelete(key))
+      menu.addEventListener('toggle', e => { if (e.newState === 'closed') close() })
+      menu.addEventListener('keydown', e => {
+        if (e.key === 'Escape' || e.key === 'Tab') {
+          close()
+          more.focus()
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          const items = [...menu.children]
+          const next = items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)
+          items[(next + items.length) % items.length].focus()
+        }
+      })
+      document.body.append(menu)
+      more.setAttribute('aria-expanded', 'true')
+      menu.showPopover()
+      const box = more.getBoundingClientRect()
+      menu.style.left = Math.max(6, Math.min(box.left, innerWidth - menu.offsetWidth - 6)) + 'px'
+      menu.style.top = Math.max(6, box.bottom + menu.offsetHeight + 8 > innerHeight
+        ? box.top - menu.offsetHeight - 4 : box.bottom + 4) + 'px'
+      window.addEventListener('resize', close)
+      root.parentElement?.addEventListener('scroll', close)
+      menu.firstElementChild.focus({ preventScroll: true })
+    }, 'ecs-more')
+    more.setAttribute('aria-haspopup', 'menu')
+    more.setAttribute('aria-expanded', 'false')
+    return more
+  }
+
+  // Update existing buttons in place so a background request cannot dismiss
+  // a menu, interrupt a rename or move keyboard focus.
+  const buttons = new Map()
+  function syncPending() {
+    const statuses = sessionStatus.getSnapshot()
+    for (const [id,button] of buttons) {
+      const label = pendingLabel(statuses.get(id))
+      if ((button.dataset.pending || '') === label) continue
+      const title = button.getAttribute('aria-label')
+      if (label) {
+        button.dataset.pending = label
+        button.setAttribute('aria-description',label)
+        button.title = title + ' · ' + label
+      } else {
+        delete button.dataset.pending
+        button.removeAttribute('aria-description')
+        button.title = title
+      }
+    }
+  }
+  const stopStatus = sessionStatus.subscribe(syncPending)
+
+  function update(items, activeId) {
+    if (disposed) return
+    const signature = JSON.stringify(items.map(i => [i.key, i.label, i.icon, componentState(i, activeId), i.sessionId]))
+    if (signature === last) return
+    last = signature
+    dismissMenu?.()
+    buttons.clear()
+    list.replaceChildren()
+    archived.replaceChildren()
+    for (const item of items) {
+      const { key, label } = item
+      const state = componentState(item, activeId)
+      const row = node('div', 'ecs-line ecs-item')
+      row.dataset.state = state
+      const inArchive = state==='archived'
+      const open = inArchive ? button('history','恢复 '+label,()=>restore(key),'ecs-main',label)
+        : button('panel',label,()=>onOpen(key),'ecs-main',label)
+      if (!inArchive) {
+        const glyph = iconFor(item)
+        const svg = open.querySelector('svg')
+        svg.setAttribute('viewBox','0 0 24 24')
+        svg.setAttribute('stroke-width','2')
+        svg.style.cssText = 'color:white;padding:2px;box-sizing:border-box;width:17px;height:17px;border-radius:5px;background:'+glyph.color
+        svg.firstChild.setAttribute('d',glyph.path)
+      }
+      if (state === 'current') open.setAttribute('aria-current', 'page')
+      if (item.sessionId && !inArchive) buttons.set(item.sessionId,open)
+      row.append(open,options(row,item,inArchive))
+      ;(inArchive ? archived : list).append(row)
+    }
+    if (!archived.childElementCount) restoring = false
+    syncPending()
+    sync()
+  }
+
+  // The host may remount the shell or switch to its narrow rail. No writes
+  // when already positioned, including notifications from our own insert.
+  function attach() {
+    const port = document.querySelector('[data-sidebar-scrollport]')
+    if (!port) {
+      root.remove()
+      return
+    }
+    const nav = port.querySelector(':scope > nav')
+    const before = nav ? nav.nextElementSibling : port.firstElementChild
+    if (before !== root) port.insertBefore(root, before)
+  }
+  const observer = new MutationObserver(() => {
+    if (root.isConnected && root.parentElement?.hasAttribute('data-sidebar-scrollport')
+      && root.previousElementSibling?.localName === 'nav') return
+    attach()
+  })
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ['data-sidebar-scrollport'] })
+  attach()
+
+  return {
+    update,
+    setWorkspaceRows(keys) {
+      const signature = JSON.stringify(keys)
+      if (signature === lastRows) return
+      lastRows = signature
+      // Scope to the sidebar, never the workspace chooser or DSH's registry.
+      // Match concrete row IDs so translations, ordering and renames are safe.
+      const rules = keys.map(key => {
+        const row = '[data-row-key="' + CSS.escape(key) + '"]'
+        const area = '[data-sidebar-scrollport] [data-sidebar-list-area] '
+        const group = key.startsWith('workspace:') ? ', ' + area +
+          '[style*="--dsh-workspace-indent"]:has(> span > ' + row + '):not(:has([style*="--dsh-workspace-indent"]))' : ''
+        return area + row + group + ' { display:none !important; }'
+      })
+      const next = css + rules.join('\n')
+      if (style.textContent !== next) style.textContent = next
+    },
+    dispose() {
+      disposed = true
+      stopStatus()
+      buttons.clear()
+      dismissMenu?.()
+      observer.disconnect()
+      root.remove()
+      style.remove()
+    },
+  }
+}

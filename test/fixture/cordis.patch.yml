@@ -1,0 +1,4 @@
+- insert:
+    - id: demo-gallery
+      name: dsh-example-gallery
+      config: {}

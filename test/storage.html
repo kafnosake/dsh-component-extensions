@@ -1,0 +1,34 @@
+<!doctype html>
+<meta name="dsh-connect" content="https://api.ecs.test">
+<output>starting</output>
+<script>
+;(async()=>{
+  const report={}
+  try { report.host=parent.document.title } catch { report.host='isolated' }
+  try {
+    report.local=localStorage.getItem('counter') || 'empty'
+    localStorage.setItem('counter','filled')
+  } catch (e) { report.local=e.name }
+  try {
+    report.db=await new Promise((resolve,reject)=>{
+      const task=indexedDB.open('component',1)
+      task.onerror=()=>reject(task.error)
+      task.onupgradeneeded=()=>task.result.createObjectStore('values')
+      task.onsuccess=()=>{
+        const db=task.result
+        const tx=db.transaction('values','readwrite')
+        const entries=tx.objectStore('values')
+        const prev=entries.get('id')
+        entries.put('saved','id')
+        tx.oncomplete=()=>{db.close();resolve(prev.result || 'empty')}
+        tx.onabort=()=>reject(tx.error)
+      }
+    })
+  } catch(e) { report.db=e.name }
+  for (const origin of ['api','other']) {
+    try {report[origin]=await (await fetch('https://'+origin+'.ecs.test/info')).text()}
+    catch {report[origin]='blocked'}
+  }
+  document.querySelector('output').textContent=JSON.stringify(report)
+})()
+</script>

@@ -1,0 +1,62 @@
+// Isolated profile containing a real managed gallery, an installed counter
+// and a conversation with no generated page. No tasks are sent here.
+import {createRequire} from 'node:module'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+
+test('only the open component can appear in the tab strip or More',async t=>{
+  const url=new URL(process.env.ECS_TEST_WEB_URL)
+  assert.equal(url.origin,'http://127.0.0.1:18369')
+  const {chromium}=createRequire(import.meta.url)('playwright-core')
+  const browser=await chromium.launch({channel:'msedge',headless:true})
+  t.after(()=>browser.close())
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:864}})
+  page.setDefaultTimeout(6000)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const tab=name=>page.getByRole('tab',{name,exact:true})
+  const nav=page.locator('.ecs-nav')
+  const open=async name=>{
+    await nav.getByRole('button',{name,exact:true}).click()
+    await nav.locator('.ecs-main[aria-current=page]').filter({hasText:new RegExp('^'+name+'$')}).waitFor()
+    await tab('对话').waitFor()
+  }
+  const inspect=async active=>{
+    await button('更多会话视图').click()
+    await page.getByRole('menuitem',{name:'浏览更多插件',exact:true}).waitFor()
+    const tabs=await page.getByRole('tab').allTextContents()
+    const menu=await page.getByRole('menuitem').allTextContents()
+    const component=n=>/^(画廊|随手计数|新组件 \d+)$/.test(n)
+    assert.deepEqual(menu.filter(component),[],'More contains no component entries')
+    assert.deepEqual(tabs.filter(component),active?[active]:[])
+    await page.keyboard.press('Escape')
+    await page.getByRole('menu').waitFor({state:'hidden'})
+  }
+  await page.goto(url.href)
+  await open('新组件')
+  await inspect()
+  await open('画廊')
+  await page.getByText('图库',{exact:true}).first().waitFor()
+  await inspect('画廊')
+  assert.equal(await tab('画廊').getAttribute('aria-selected'),'true')
+  await page.setViewportSize({width:415,height:820})
+  await inspect('画廊')
+  await page.setViewportSize({width:260,height:820})
+  await inspect()
+  await page.setViewportSize({width:1440,height:864})
+  await page.reload()
+  await page.getByText('图库',{exact:true}).first().waitFor()
+  await inspect('画廊')
+  await open('随手计数')
+  await page.locator('.ecs-component iframe:visible').waitFor()
+  await inspect('随手计数')
+  assert.equal(await page.getByText('图库',{exact:true}).count(),0)
+  await tab('对话').click()
+  await button('铺满对话').waitFor()
+  await inspect('随手计数')
+  await page.setViewportSize({width:540,height:820})
+  await inspect('随手计数')
+  await page.setViewportSize({width:1440,height:864})
+  await open('新组件')
+  await page.locator('.ecs-component').waitFor({state:'detached'})
+  await inspect()
+})
