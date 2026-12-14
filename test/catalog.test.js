@@ -2,7 +2,40 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {catalogEntry} from '../src/storage.js'
 import {readLibrary} from '../src/model.js'
-import { componentRoot, workspaceRows, componentState, setComponentState, pendingLabel, retireWorkspace } from '../src/catalog.js'
+import { componentRoot, workspaceRows, componentState, setComponentState, pendingLabel, requestSnapshot, retireWorkspace } from '../src/catalog.js'
+
+test('a temporarily missing directory handler recovers on a fresh read', async () => {
+  let calls = 0
+  const snapshot = {ok:true,value:{items:[],grants:[]}}
+  const rpc = {async call(path,method,data,signal) {
+    assert.deepEqual([path,method,data],['/component-sessions','snapshot',{}])
+    assert.equal(signal.aborted,false)
+    if (++calls === 1) throw Error('transport failure for /component-sessions/snapshot: HTTP 405')
+    return snapshot
+  }}
+  assert.equal(await requestSnapshot(rpc,new AbortController().signal),snapshot)
+  assert.equal(calls,2)
+})
+
+test('catalog retries stop on disposal, access denial, storage errors and persistent outages', async () => {
+  const failure = code => Error('transport failure for /component-sessions/snapshot: HTTP ' + code)
+  for (const code of [403,405,503]) {
+    const life = new AbortController()
+    let calls = 0
+    const rpc = {async call() {
+      calls++
+      if (code === 503) setTimeout(()=>life.abort(),5)
+      throw failure(code)
+    }}
+    await assert.rejects(requestSnapshot(rpc,life.signal), code === 503 ? {name:'AbortError'} : /HTTP/)
+    assert.equal(calls,code === 405 ? 4 : 1)
+  }
+  const denied = {ok:false,error:{message:'catalog storage failed'}}
+  let calls = 0
+  const result = await requestSnapshot({async call(){ calls++; return denied }},new AbortController().signal)
+  assert.equal(result,denied)
+  assert.equal(calls,1)
+})
 
 test('the component directory is independent, keeping custom paths intact', () => {
   const home = 'C:\\Users\\tester'

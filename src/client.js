@@ -1,6 +1,6 @@
 import { resolveEntry } from './targets.js'
 import { mountSidebar } from './sidebar.js'
-import { componentRoot, editorSpaces, pendingLabel, retireWorkspace, setComponentState, workspaceRows } from './catalog.js'
+import { componentRoot, editorSpaces, pendingLabel, requestSnapshot, retireWorkspace, setComponentState, workspaceRows } from './catalog.js'
 import { mountComposer } from './composer.js'
 import { registerActions, registerView, registerSurface, registerDeletion } from './view.js'
 import { connectHeader, discoverViews, isManaged, panelName, withDeclarations } from './library.js'
@@ -257,16 +257,21 @@ function start(ctx, React, primitives) {
       syncDirectory()
     }),
   })
+  const startup = new AbortController()
   let syncWarning = false
   async function catalog(method, data) {
     try {
-      const result = await ctx.connection.rpc.call('/component-sessions', method, data, AbortSignal.timeout(5000))
+      const result = method === 'snapshot'
+        ? await requestSnapshot(ctx.connection.rpc, startup.signal)
+        : await ctx.connection.rpc.call('/component-sessions', method, data, AbortSignal.timeout(5000))
       if (!result.ok) throw Error(result.error.message)
       return result.value
     } catch {
       if (!disposed && !syncWarning) {
         syncWarning = true
-        announce('组件目录暂时只保存在本机界面缓存中。')
+        announce(method === 'snapshot'
+          ? '组件目录未能同步，暂时显示本机缓存。后台就绪后请刷新页面。'
+          : '组件目录暂时只保存在本机界面缓存中。')
       }
     }
   }
@@ -981,6 +986,7 @@ function start(ctx, React, primitives) {
   void restoreCatalog()
   return () => {
     disposed = true
+    startup.abort()
     cancelAnimationFrame(viewUpdate)
     window.removeEventListener('click', onClick, true)
     stop()

@@ -1,3 +1,30 @@
+// During a host reload the client can mount before /component-sessions
+// is registered. Retry only this initial read. Never replay a write or a
+// response from the catalog itself (including permission or storage errors).
+export async function requestSnapshot(rpc, signal) {
+  const delays = [250, 750, 1500]
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return await rpc.call('/component-sessions','snapshot',{},
+        AbortSignal.any([signal,AbortSignal.timeout(5000)]))
+    } catch (error) {
+      const transient = error?.name === 'TimeoutError' ||
+        /^transport failure for \/component-sessions\/snapshot: HTTP (404|405|408|502|503|504)$/.test(error?.message)
+      if (!transient || signal.aborted || attempt >= delays.length) throw error
+      await new Promise(resolve => {
+        const timer = setTimeout(done,delays[attempt])
+        function done() {
+          clearTimeout(timer)
+          signal.removeEventListener('abort',done)
+          resolve()
+        }
+        signal.addEventListener('abort',done,{once:true})
+      })
+    }
+  }
+}
+
 // DSH keeps the actual workspaces and session lifetimes. Only the sidebar
 // presentation moves to the component directory, keyed by both path and id.
 function canonical(path) {
