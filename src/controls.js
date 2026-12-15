@@ -1,6 +1,6 @@
 // Serialized into the opaque, network-disabled preview. This has no closure
 // over the DSH client. Only the parent can start a request, on a fresh port.
-export function installControls() {
+export function installControls(fused=false) {
   const actions = new Map()
   const ids = new WeakMap()
   const prefix = Math.random().toString(36).slice(2,6) + '-'
@@ -89,6 +89,8 @@ export function installControls() {
     return {value:text(el.value,250)}
   }
   async function run({action,target,value,to}) {
+    if (action === 'peers') return []
+    if (action === 'actions') return [...actions].map(([name,a])=>({name,description:a.description}))
     if (action === 'call') {
       const entry = actions.get(target)
       if (!entry) throw Error('没有这个操作。')
@@ -105,7 +107,23 @@ export function installControls() {
     el.click()
     return {dispatched:'click',label:describe(el).label}
   }
+  function peerRequest(request) {
+    if (!fused || parent===window) return request.method==='peers' ? Promise.resolve([]) : Promise.reject(Error('没有已融合的组件。'))
+    return new Promise((resolve,reject)=>{
+      const {port1,port2}=new MessageChannel()
+      const timer=setTimeout(()=>{port1.close();reject(Error('未连接融合组件或操作超时。'))},10000)
+      port1.onmessage=({data})=>{
+        clearTimeout(timer)
+        port1.close()
+        if (data?.error) reject(Error(data.error))
+        else resolve(data?.result)
+      }
+      parent.postMessage({type:'dsh-fusion-request',request},'*',[port2])
+    })
+  }
   window.dshComponent = Object.freeze({
+    peers:()=>peerRequest({method:'peers'}),
+    call:(key,name,args={})=>peerRequest({method:'call',key,name,args}),
     expose(name,description,fn) {
       if (!name || typeof name!=='string' || name.length>64 || typeof fn!=='function' || actions.size>=32) throw Error('无效组件操作')
       actions.set(name,{description:text(description,240),fn})
@@ -125,12 +143,8 @@ export function installControls() {
   })
 }
 
-export function serveFrame(ctx,sessionId,frame,key) {
-  const controller = new AbortController()
-  const {signal} = controller
-  const token=key ? crypto.randomUUID() : undefined
-  const send = (name,data={}) => ctx.connection.rpc.call('/component-sessions',name,{sessionId,token,...data},signal)
-  function invoke(input) {
+export function frameActions(frame,signal) {
+  return function invoke(input) {
     return new Promise(resolve=>{
       const {port1,port2} = new MessageChannel()
       const cancel = ()=>finish('{"error":"组件未返回结果，请先核实状态。"}')
@@ -141,17 +155,30 @@ export function serveFrame(ctx,sessionId,frame,key) {
         port1.close()
         resolve(value)
       }
+      if (signal.aborted || !frame.contentWindow) return cancel()
       signal.addEventListener('abort',cancel,{once:true})
       port1.onmessage = e=>finish(typeof e.data==='string' && e.data.length<=32000 ? e.data : '{"error":"无效返回值"}')
       frame.contentWindow.postMessage({type:'component-ui',input},'*',[port2])
     })
   }
+}
+
+export function serveFrame(ctx,sessionId,frame,key) {
+  const controller = new AbortController()
+  const invoke=frameActions(frame,controller.signal)
+  return serveSession(ctx,sessionId,key?{key}:null,controller,input=>frame.isConnected ? invoke(input) : '{"error":"组件已关闭"}')
+}
+
+export function serveSession(ctx,sessionId,activation,controller,invoke) {
+  const {signal} = controller
+  const token=activation ? crypto.randomUUID() : undefined
+  const send = (name,data={}) => ctx.connection.rpc.call('/component-sessions',name,{sessionId,token,...data},signal)
   async function listen() {
-    if (key && !(await send('activate',{key})).ok) return
-    while (!signal.aborted && frame.isConnected) {
+    if (activation && !(await send('activate',activation)).ok) return
+    while (!signal.aborted) {
       try {
         const r = await send('listen')
-        if (signal.aborted || !frame.isConnected) break
+        if (signal.aborted) break
         if (!r.ok) throw Error()
         if (r.value) {
           const result = await invoke(r.value.input)
@@ -165,6 +192,6 @@ export function serveFrame(ctx,sessionId,frame,key) {
   void listen().catch(()=>{})
   return ()=>{
     controller.abort()
-    if (key) ctx.connection.rpc.call('/component-sessions','release',{sessionId,token},AbortSignal.timeout(4000)).catch(()=>{})
+    if (activation) ctx.connection.rpc.call('/component-sessions','release',{sessionId,token},AbortSignal.timeout(4000)).catch(()=>{})
   }
 }

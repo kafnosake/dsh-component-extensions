@@ -13,7 +13,7 @@ export function apiOrigins(value,host) {
 
 export function createFrame(React,ctx,head,origins) {
   const h=React.createElement
-  return function Frame({route,panelKey,sessionId,html,title,style,serve,readOnly,project}) {
+  return function Frame({route,panelKey,sessionId,html,title,style,serve,readOnly,project,owner}) {
     const [address,setAddress]=React.useState(null)
     const [ready,setReady]=React.useState(false)
     const frame=React.useRef(null)
@@ -36,7 +36,7 @@ export function createFrame(React,ctx,head,origins) {
       const start=async()=>{
         try {
           if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname)) throw Error()
-          const result=await ctx.connection.rpc.call(route,'frame',{key:panelKey,sessionId,parent:location.origin,project},controller.signal)
+          const result=await ctx.connection.rpc.call(route,'frame',{key:panelKey,sessionId,parent:location.origin,project,owner},controller.signal)
           if (cancelled) return
           if (!result.ok || typeof result.value!=='string' ||
               !/^http:\/\/ecs-[0-9a-f]{36}\.localhost:\d{1,5}\/[a-f0-9]{48}$/.test(result.value)) throw Error()
@@ -48,7 +48,7 @@ export function createFrame(React,ctx,head,origins) {
       }
       void start()
       return ()=>{cancelled=true;clearTimeout(timer);controller.abort()}
-    },[route,panelKey,sessionId,readOnly,project])
+    },[route,panelKey,sessionId,readOnly,project,owner])
     React.useLayoutEffect(()=>{
       if (!address || readOnly) return
       // An iframe load event also fires on a network error. Wait for the

@@ -54,16 +54,23 @@ export function viewRoster(source,registered) {
   let original=source.getSnapshot()
   let published=original
   let hidden=new Set()
-  let active,pageId
+  let active,pageId,paired
   function update() {
     const current=source.getSnapshot()
     if (current!==published) original=current
     const next=original.filter(tab=>tab.id!==PAGE_VIEW && !hidden.has(tab.id))
+    if (paired && next[0]?.id==='chat') {
+      let at=1
+      for (const id of paired) {
+        const i=next.findIndex(tab=>tab.id===id)
+        if (i>0) next.splice(at++,0,...next.splice(i,1))
+      }
+    }
     const index=pageId ? next.findIndex(tab=>tab.id===pageId) : -1
     if (index>=0) next[index]={...next[index],id:PAGE_VIEW}
     // Give the current page the first available position after Chat.
     const position=index>=0 ? index : active && next.findIndex(tab=>tab.id===active)
-    if (position>1 && next[0]?.id==='chat') next.splice(1,0,...next.splice(position,1))
+    if (!paired && position>1 && next[0]?.id==='chat') next.splice(1,0,...next.splice(position,1))
     if (current.length===next.length && next.every((tab,i)=>tab.id===current[i].id && tab.label===current[i].label)) {
       published=current
       return
@@ -74,7 +81,8 @@ export function viewRoster(source,registered) {
   const stop=source.subscribe(()=>{
     if (source.getSnapshot()!==published) update()
   })
-  function sync(rows,ownerKey,page,granted=new Set()) {
+  function sync(rows,ownerKey,page,granted=new Set(),members) {
+    paired=members
     // If the removed plugin was already invisible DSH may skip publishing
     // a new snapshot. Do not bring a removed view back on release.
     const live=registered()
@@ -118,7 +126,7 @@ function filterMore(ctx,React,rows,grants,ownerKey) {
   })
 }
 
-export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set()) {
+export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set(),members=()=>undefined) {
   const selectors = new Map()
   const releaseMenu=filterMore(ctx,React,rows,grants,ownerKey)
   let roster
@@ -130,7 +138,7 @@ export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set())
     if (!face?.selectView) return
     if (source?.getSnapshot && source.subscribe && source.set) {
       roster=viewRoster(source,()=>new Set(ctx.slots.entries('conversation.view').map(v=>v.options.id)))
-      roster.sync(rows(),ownerKey(),page()?.options.id,grants())
+      roster.sync(rows(),ownerKey(),page()?.options.id,grants(),members())
     }
     // Share the session's already mounted conversation store. No duplicate
     // header, additional controls, or global changes to DSH slot registrations.
@@ -148,7 +156,7 @@ export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set())
     return ()=>{ roster?.dispose(); roster=undefined; selectors.clear(); unregister() }
   })
   return {
-    sync(){ roster?.sync(rows(),ownerKey(),page()?.options.id,grants()) },
+    sync(){ roster?.sync(rows(),ownerKey(),page()?.options.id,grants(),members()) },
     select(sessionId,id){
       const select = selectors.get(sessionId)
       if (!select || !id) return false

@@ -1,4 +1,5 @@
-import {installControls,serveFrame} from './controls.js'
+import {installControls,serveFrame,serveSession} from './controls.js'
+import {fusionBridge} from './fusion.js'
 import {apiOrigins,createFrame} from './frame.js'
 import {PAGE_VIEW} from './library.js'
 import {deletionCopy} from './catalog.js'
@@ -23,8 +24,8 @@ export const sandboxHead = `<!doctype html><meta charset="utf-8">
   })
 </script>`
 
-export function previewDocument(html) {
-  return sandboxHead + '<script>;(' + installControls.toString() + ')()</script>' + html
+export function previewDocument(html,fused=false) {
+  return sandboxHead + '<script>;(' + installControls.toString() + ')(' + (fused?'true':'') + ')</script>' + html
 }
 
 // DSH keeps its one scrollport, transcript and input. The preview lives
@@ -119,6 +120,9 @@ ${split} .ecs-separator {
 }
 .ecs-component > [role=alert] { font-size:13px; color:var(--dsw-alias-state-danger-primary, #ce5555); padding:8px 14px; }
 .ecs-component > iframe { display:block; flex:1 1 0; min-width:0; min-height:0; width:100%; height:0; border:0; }
+.ecs-host .ecs-component[data-inactive] {
+  position:absolute !important; inset:0 !important; visibility:hidden !important; pointer-events:none;
+}
 .ecs-chat-action {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:0 6px; height:26px;
   border:0; border-radius:7px; background:transparent; color:var(--dsw-alias-label-secondary, inherit);
@@ -309,6 +313,7 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     })
   }
   const Frame=createFrame(React,ctx,previewDocument(''),apiOrigins)
+  const PairedFrame=createFrame(React,ctx,previewDocument('',true),apiOrigins)
   function Preview({item}) {
     return h('section',{className:'ecs-component','aria-label':'组件'},
       item.past && h('button',{type:'button',className:'ecs-past',onClick:()=>api.rollback(item.sessionId)},
@@ -321,11 +326,67 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
   // Render the original page once using DSH's session scope and the
   // provider's injection, store and locale. Layout changes never remount it.
   const slot='component-sessions.active-page'
-  function PluginPage({entry,renderSlot}) {
+  function PluginPage({entry,renderSlot,componentScope,dshComponent}) {
+    const root=React.useRef(null)
+    const gallery=entry.module==='dsh-image-gen' && entry.options.id==='gallery'
+    React.useLayoutEffect(()=>{
+      if (!gallery) return
+      // The gallery persists one checkbox across every instance. Set the
+      // native filter on each mount and restore its preference on exit.
+      const key='dsh-ig-only-current-workspace'
+      let initial,changed=false
+      try {initial=localStorage.getItem(key)} catch {}
+      const project=componentScope.mode==='workspace'
+      let previous
+      const apply=()=>{
+        const box=root.current?.querySelector('input.dsh-ig-workspace-checkbox')
+        if (!box || previous===box) return
+        previous=box
+        if (box.checked!==project) { box.click(); changed=true }
+        if (project) box.disabled=true
+      }
+      const observer=new MutationObserver(apply)
+      observer.observe(root.current,{childList:true,subtree:true})
+      apply()
+      return ()=>{
+        observer.disconnect()
+        if (!changed || initial===undefined) return
+        try {
+          if (localStorage.getItem(key)!==String(project)) return
+          if (initial===null) localStorage.removeItem(key)
+          else localStorage.setItem(key,initial)
+        } catch {}
+      }
+    },[gallery,componentScope])
     React.useLayoutEffect(()=>ctx.slots.register({
       name:slot,id:entry.options.id,store:entry.store,inject:entry.inject,locale:entry.locale,
-    },entry.component),[entry])
-    return h('div',{className:'ecs-plugin-page'},renderSlot(slot,{}, {only:entry.options.id}))
+    },function ScopedView(props) {
+      return h(entry.component,{...props,componentScope,dshComponent,
+        ...(gallery && !props.useWorkspaces ? {useWorkspaces:selector=>selector(ctx.workspaces.list.getSnapshot())} : {})})
+    }),[entry,componentScope,dshComponent])
+    return h('div',{className:'ecs-plugin-page',ref:root},renderSlot(slot,{}, {only:entry.options.id}))
+  }
+  function Fusion({group,item,renderSlot,scope}) {
+    const bridge=React.useMemo(()=>fusionBridge(group.members),[group.members])
+    const active=React.useRef(group.active)
+    active.current=group.active
+    React.useEffect(()=>{
+      const controller=new AbortController()
+      const activation={key:group.owner,members:group.members.map(m=>m.key),project:!!item.project}
+      const stop=serveSession(ctx,item.sessionId,activation,controller,input=>bridge.execute(input,active.current))
+      return ()=>{stop();bridge.dispose()}
+    },[bridge,item.sessionId])
+    return group.members.map(m=>{
+      const hidden=m.key!==group.active
+      const own=m.key===group.owner
+      return h('section',{className:'ecs-component',key:m.key,'aria-label':m.label,
+        'data-inactive':hidden?'':undefined,'aria-hidden':hidden || undefined,inert:hidden || undefined},
+        m.entry ? h(PluginPage,{entry:m.entry,renderSlot,componentScope:scope,dshComponent:bridge.api(m.key)})
+          : h(PairedFrame,{key:own ? item.version : m.key,title:m.label,panelKey:m.key,owner:group.owner,
+              sessionId:item.sessionId,html:own?item.html:m.html,route:'/component-sessions',
+              serve:bridge.serve(m.key),project:!!item.project}),
+        !hidden && item.layout==='side' && h(Handle,{item}))
+    })
   }
   function Surface({children,hero,renderSlot}) {
     const host = React.useRef(null)
@@ -339,6 +400,10 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     const entry = React.useSyncExternalStore(subscribe,api.page)
     const first = React.useSyncExternalStore(subscribe,api.first)
     const item = first || saved
+    const currentGroup=React.useSyncExternalStore(subscribe,api.group)
+    const group=!first && currentGroup?.sessionId===sessionId && currentGroup?.owner===item?.key ? currentGroup : null
+    const scope=React.useMemo(()=>item?.project ? {mode:'workspace',id:item.scope,label:item.workspaceLabel} :
+      {mode:'library'},[item?.project,item?.scope,item?.workspaceLabel])
     const ready = main && item && (entry || item.html) && !item.archived && !item.closed
     const initial = ready && first && entry
     const blank = ready && hero && (initial || item.project || item.dedicated)
@@ -346,9 +411,9 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     return h(React.Fragment,null,
       blank && h('div',{className:'ecs-page-tabs',role:'tablist'},
         h('button',{type:'button',role:'tab','aria-selected':!!item.chat,onClick:()=>api.openChat(sessionId)},'对话'),
-        item.project ? api.uses().map(tab=>h('button',{key:tab.key,type:'button',role:'tab',
-          'aria-selected':!item.chat && tab.key===item.key,
-          onClick:()=>tab.key===item.key?api.closeChat(sessionId):api.use(sessionId,tab.key,false)},tab.label))
+        item.project || group ? api.uses().map(tab=>h('button',{key:tab.key,type:'button',role:'tab',
+          'aria-selected':!item.chat && tab.key===(group?.active || item.key),
+          onClick:()=>tab.key===(group?.active || item.key)?api.closeChat(sessionId):api.use(sessionId,tab.key,false)},tab.label))
           : h('button',{type:'button',role:'tab','aria-selected':!item.chat,onClick:()=>api.closeChat(sessionId)},item.label),
         item.project && h(ProjectMenu,{item})),
       h('div',{className:'ecs-host',ref:host,'data-side':side,'data-ready':ready?'':undefined,
@@ -357,8 +422,9 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
       style:{'--ecs-width':(item?.width||420)+'px'}},
       h('div',{className:'ecs-conversation'},ready && item.layout && h(Toolbar,{item}), children,
         initial && h(api.form())),
-      ready && (entry ? h('section',{className:'ecs-component','aria-label':'组件',key:sessionId+':'+item.key},
-        h(PluginPage,{entry,renderSlot}),item.layout==='side' && h(Handle,{item}))
+      ready && (group ? h(Fusion,{group,item,renderSlot,scope,key:sessionId+':'+item.key})
+        : entry ? h('section',{className:'ecs-component','aria-label':'组件',key:sessionId+':'+item.key},
+        h(PluginPage,{entry,renderSlot,componentScope:scope}),item.layout==='side' && h(Handle,{item}))
         : h(Preview,{key:sessionId+':'+item.key+':'+item.version+':'+Boolean(item.past),item})),
       main && selecting && selecting===sessionId && h(Modal,{
         open:true,title:'将这个会话移入组件列表？',closeLabel:'取消',onClose:()=>api.choose(null),

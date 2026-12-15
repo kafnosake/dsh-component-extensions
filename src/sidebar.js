@@ -42,7 +42,7 @@ const css = `
 .ecs-nav .ecs-history-list .ecs-line { font-size: 13px; }
 .ecs-nav .ecs-history[aria-expanded=true], .ecs-nav .ecs-item:has([aria-current=page], [aria-expanded=true]) { background: var(--ecs-hover); }
 .ecs-nav .ecs-item svg { color: var(--ecs-sub); }
-[data-sidebar-list-area] [data-row-key][data-ecs-drop] {
+.ecs-nav .ecs-item[data-ecs-drop], [data-sidebar-list-area] [data-row-key][data-ecs-drop] {
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4777ee) 12%, transparent);
   outline: 1px solid var(--dsw-alias-state-business-primary, #4777ee); outline-offset: -1px;
 }
@@ -113,7 +113,7 @@ function button(icon, title, action, className = '', label = '') {
   return el
 }
 
-export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestore, onDelete, onRename, canUse, resolveDrop, onDrop }) {
+export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestore, onDelete, onRename, canUse, resolveDrop, onDrop, connections, onDetach }) {
   const style = node('style')
   style.textContent = css
   document.head.append(style)
@@ -216,6 +216,7 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
       if (inArchive) action('history','恢复',()=>restore(key))
       else {
         if (item.sessionId) action('rename', '重命名', () => editName(row, key, label))
+        for (const link of connections(key)) action('panel','解除与「'+link.label+'」的融合',()=>onDetach(link.owner,link.key))
         action('archive','归档',async()=>{ await onArchive(key); history.focus() })
       }
       action('delete',deletionCopy(item).action,()=>onDelete(key))
@@ -289,8 +290,9 @@ export function mountSidebar({ sessionStatus, onNew, onOpen, onArchive, onRestor
       if (!inArchive) {
         if (canUse(key)) {
           open.draggable = true
+          row.dataset.ecsTarget = key
           open.dataset.ecsSource = key
-          open.setAttribute('aria-description','拖到会话中使用，或拖到工作区新建会话')
+          open.setAttribute('aria-description','拖到另一个组件上融合，拖到会话中使用，或拖到工作区新建会话')
         }
         const glyph = iconFor(item)
         const svg = open.querySelector('svg')

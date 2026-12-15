@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 里，让一个会话变成一块无限画布。点「对话」，左边的 AI 可以直接给右边的画布接线、运行。把画布拖进另一个会话，就能在那个项目里继续用。
 
-[使用指南](docs/guide.md) · [从当前源码安装](#安装) · [下载早期版本 v0.1.0](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.0/dsh-component-sessions-0.1.0.tgz)
+[下载 v0.1.1 安装包](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.1/dsh-component-sessions-0.1.1.tgz) · [安装与升级](#安装) · [使用指南](docs/guide.md)
 
 [![从对话创建潮汐画布，在侧栏接线运行，拖入已有会话，接入画廊并导出独立插件](docs/demo.webp)](https://github.com/kafnosake/dsh-component-extensions/raw/refs/heads/main/docs/demo.mp4)
 
@@ -12,17 +12,23 @@
 
 1. **创建画布**。点左侧「组件」旁的 ＋，说「我希望你是一块无限画布，给我海浪、文案和海报排版三个节点」。也可以在已有会话里点「… → 将此会话变成组件」。
 2. **在侧栏操作画布**。点顶部「对话」，说「把海浪和文案接到海报排版，跑一遍」。想改画布本身，也可以在这个开发会话里接着说。
-3. **带到项目里**。把画布拖到已有会话，原来的对话和工作目录都保留。拖到工作区名称上，会新建一个带画布的会话。[了解会话范围](docs/guide.md#在项目里使用组件)
+3. **带到项目里**。把画布拖到已有会话，原来的对话和工作目录都保留。拖到工作区名称上，会新建一个带画布的会话。同一工作区里，其他会话需要单独授权，授权后能接着用同一份画布。[了解会话范围](docs/guide.md#在项目里使用组件)
 4. **把插件页签移到左侧**。按住 Ctrl，左键点击「画廊」等外部插件的页签，发出第一条消息后进入开发会话。只想移动入口，也可以在「插件 → DSH 组件扩展」里点「加入组件列表」。普通会话的顶栏会隐藏该入口，原插件保留。
 5. **导出独立插件**。在画布的开发会话里点「… → 导出插件包」。其他人可以把得到的 `.tgz` 直接装进 DSH，无需安装本扩展。
 
 下载 [潮汐画布](examples/tidal.html) 或 [山色](examples/shanse.html) 示例文件，可直接在浏览器里打开。
 
+## 组件融合
+
+把左侧的「无限画布」拖到「实时视觉小说」上，剧场里就会多出一个画布页签。点「对话」，试着说「把下一幕的三个镜头排到画布上」。你仍在和剧场对话，单独点左侧「无限画布」会回到画布自己的会话。
+
+拖拽时不会调用模型。融合后第一次发消息时，扩展会提醒模型查看双方的接口，之后不再重复。两个组件都可以调用对方主动暴露的接口。示例中的画布和剧场需要另行安装。[查看融合规则和接口](docs/guide.md#组件融合)
+
 ## 安装
 
-要使用会话拖放和画廊侧栏修复，请下载 [main 分支源码](https://github.com/kafnosake/dsh-component-extensions/archive/refs/heads/main.zip)，解压后在项目目录运行 `npm ci` 和 `npm pack`。打包时会自动构建界面。
+下载 [dsh-component-sessions-0.1.1.tgz](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.1/dsh-component-sessions-0.1.1.tgz)，无需解压。在 DSH 的「插件 → 添加插件」中选择这个文件，按提示重新加载。左侧工作区上方会出现「组件」。
 
-在 DSH 的「插件 → 添加插件」中选择生成的 `.tgz` 文件，按提示重新加载。左侧工作区上方会出现「组件」。插件安装标识仍为 `dsh-component-sessions`。早期版本 v0.1.0 的安装包和演示保留了当时的名称与功能。
+从旧版升级时，安装标识仍为 `dsh-component-sessions`。如果桌面端提示后台仍是旧版，请完全退出并重新打开 DSH。旧版按会话保存的 HTML 组件数据保留在原处，不会自动合并到工作区。
 
 已在 Windows 上用 DSH Web `0.3.0-rc.1` 和画廊插件 `dsh-image-gen 0.12.7` 测试。创建和修改需要能使用文件工具的模型。第三方页面可以单独接入，修改时使用开发副本，应用到原插件前需另行确认。
 

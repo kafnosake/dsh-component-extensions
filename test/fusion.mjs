@@ -1,0 +1,65 @@
+// Requires an isolated DSH web profile with dsh-canvas and dsh-visual-novel.
+// The test changes fusion settings and adds a disposable project conversation.
+import {createRequire} from 'node:module'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+
+test('list clicks own the conversation, tabs share it, workspace drops use a separate conversation',async t=>{
+  const url=new URL(process.env.ECS_TEST_WEB_URL)
+  assert.equal(url.origin,'http://127.0.0.1:18548')
+  const {chromium}=createRequire(import.meta.url)('playwright-core')
+  const browser=await chromium.launch({channel:'msedge',headless:true})
+  t.after(()=>browser.close())
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1600,height:900}})
+  page.setDefaultTimeout(12000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.goto(url.href)
+  const main=page.locator('[data-conversation-variant=main][data-conversation-session]').first()
+  const session=()=>main.getAttribute('data-conversation-session')
+  const tab=name=>page.getByRole('tab',{name,exact:true})
+  const component=name=>page.locator('.ecs-nav').getByRole('button',{name,exact:true})
+  const board='无限画布', story='实时视觉小说'
+  const visible=selector=>main.locator('.ecs-component:not([data-inactive]) '+selector).first().waitFor()
+  await component(board).click()
+  await visible('.ds-ensoul-studio')
+  const boardSession=await session()
+  await component(story).click()
+  await visible('.dsh-vn')
+  const storySession=await session()
+  assert.notEqual(storySession,boardSession)
+  const linked=await tab(board).count()>0
+  await component(board).dragTo(component(story))
+  await tab(board).click()
+  await visible('.ds-ensoul-studio')
+  assert.equal(await session(),storySession)
+  await tab(story).click()
+  await visible('.dsh-vn')
+  await page.reload()
+  await component(story).click()
+  await visible('.dsh-vn')
+  await tab(board).waitFor()
+  assert.equal(await session(),storySession)
+  await component(board).click()
+  await visible('.ds-ensoul-studio')
+  assert.equal(await session(),boardSession)
+  assert.equal(await tab(story).count(),0)
+  const workspace=page.locator('[data-sidebar-list-area] [data-row-key^="workspace:"]:visible').first()
+  await component(story).dragTo(workspace)
+  await visible('.dsh-vn')
+  await tab(board).waitFor()
+  assert.ok(![boardSession,storySession].includes(await session()))
+  assert.equal(await main.getAttribute('data-content-phase'),'active')
+  const editor=main.locator('[contenteditable=true]:visible').first()
+  await editor.waitFor()
+  assert.ok((await editor.boundingBox()).y>600)
+  assert.equal(await page.locator('[data-conversation-tabs]').getByRole('tab',{name:board,exact:true}).count(),1)
+  if (!linked) {
+    const row=component(story).locator('..')
+    await row.hover()
+    await row.locator('.ecs-more').click()
+    await page.getByRole('menuitem',{name:'解除与「无限画布」的融合'}).click()
+    await tab(board).waitFor({state:'detached'})
+  }
+  assert.deepEqual(errors,[])
+})

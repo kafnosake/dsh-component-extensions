@@ -20,7 +20,7 @@ export function catalogEntry(raw) {
     throw Error('组件文件标识无效。')
   }
   for (const name of ['closed','autoName','unsent','workspaceOnly','standalone','installed','imported']) item[name] = raw[name] === true
-  if (item.packageName && raw.dedicated===true) item.dedicated=true
+  if ((item.packageName || item.imported) && raw.dedicated===true) item.dedicated=true
   item.archived = raw.archived === true || raw.removed === true
   if (item.archived) item.closed = true
   item.icon = safeIcon(raw.icon)
@@ -40,6 +40,10 @@ export function createCatalog(folder) {
     const saved = await json(file,{items:[]})
     const associations = saved.associations ?? await json(join(folder,'associations.json'),{})
     return {version:2,items:saved.items.map(catalogEntry),deleted:saved.deleted || [],associations,
+      links:Array.isArray(saved.links) ? saved.links.filter(v=>Array.isArray(v) && v.length===2 &&
+        validKey(v[0]) && validKey(v[1]) && v[0]!==v[1]) : [],
+      fusionNotices:Array.isArray(saved.fusionNotices) ? saved.fusionNotices.filter(n=>
+        typeof n?.id==='string' && validKey(n.owner) && validKey(n.key)) : [],
       grants:Array.isArray(saved.grants) ? saved.grants : []}
   }
   function change(work) {
@@ -66,16 +70,46 @@ export function createCatalog(folder) {
       const other = row => row.sessionId !== item.sessionId && row.key !== item.key
       if (entries.some(row => !other(row) && row.updatedAt > item.updatedAt)) return
       state.grants = state.grants.filter(([id,key])=>id!==item.sessionId && !(item.archived && key===item.key))
+      if (item.archived) unlink(state,item.key)
       state.items = [item, ...entries.filter(other)].sort((a,b) => b.createdAt - a.createdAt)
     })
   }
   function validKey(key) {
     return typeof key==='string' && key.length<=4096 && /^(?:[a-f0-9]{16}|\[".*"\])$/.test(key)
   }
+  function unlink(state,key) {
+    state.links=state.links.filter(pair=>!pair.includes(key))
+    state.fusionNotices=state.fusionNotices.filter(n=>n.owner!==key && n.key!==key)
+  }
+  function fuse(owner,key,enabled,label) {
+    if (!validKey(owner) || !validKey(key) || owner===key || typeof enabled!=='boolean') throw Error('无效的组件融合。')
+    return change(state=>{
+      if (enabled && [owner,key].some(k=>[false,'archived'].includes(state.associations[k]) ||
+        state.items.some(i=>i.key===k && i.archived))) throw Error('请先恢复这两个组件。')
+      const exists=state.links.some(([a,b])=>a===owner && b===key)
+      if (enabled && !exists) {
+        state.links.push([owner,key])
+        // A new link, even between the same two panels, owns a fresh receipt.
+        state.fusionNotices.push({owner,key,id:randomUUID(),label:typeof label==='string'?label.slice(0,80):''})
+      }
+      if (!enabled) {
+        state.links=state.links.filter(([a,b])=>a!==owner || b!==key)
+        state.fusionNotices=state.fusionNotices.filter(n=>n.owner!==owner || n.key!==key)
+      }
+      return state.links
+    })
+  }
+  function confirmFusion(sessionId,ids) {
+    return change(state=>{
+      const owner=state.items.find(item=>item.sessionId===sessionId)?.key
+      state.fusionNotices=state.fusionNotices.filter(n=>n.owner!==owner || !ids.includes(n.id))
+    })
+  }
   function associate(key,value) {
     if (!validKey(key) || ![true,false,'archived'].includes(value)) throw Error('组件关联无效。')
     return change(state=>{
       state.associations[key]=value
+      if (value!==true) unlink(state,key)
       if (value!==true) state.grants=state.grants.filter(([,k])=>k!==key)
       return state.associations
     })
@@ -100,6 +134,7 @@ export function createCatalog(folder) {
       }
       // A managed plugin may have no editing session until the first message.
       await cleanup(row || {key,generated:/^[a-f0-9]{16}$/.test(key)})
+      unlink(state,key)
       state.grants=state.grants.filter(([,k])=>k!==key)
       if (row) {
         state.items = state.items.filter(i=>i!==row)
@@ -111,6 +146,6 @@ export function createCatalog(folder) {
     })
   }
   const snapshot = ()=>pending.then(read)
-  return {put,erase,snapshot,associate,grant,list:async()=>(await snapshot()).items,
+  return {put,erase,snapshot,associate,grant,fuse,confirmFusion,list:async()=>(await snapshot()).items,
     associations:async()=>(await snapshot()).associations}
 }

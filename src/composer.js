@@ -62,6 +62,7 @@ export function mountComposer(ctx, React, api) {
     select: ({sessionId}) => api.getItem(sessionId) ? { id:sessionId } : null,
   }, ({sessionId}) => {
     const item = React.useSyncExternalStore(api.subscribe, () => api.getItem(sessionId))
+    if (item?.dedicated) return '与「' + item.label + '」对话…'
     if (item?.packageName) return '想怎么改「' + item.label + '」？'
     return item?.html ? '让 AI 操作或修改组件…' : '描述你想要的组件…'
   }))

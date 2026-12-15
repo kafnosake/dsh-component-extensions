@@ -43,8 +43,11 @@ export function componentDrag(root, canUse, resolve, onDrop) {
   }
   function over(event) {
     if (!source) return
-    const row=event.target.closest?.('[data-sidebar-list-area] [data-row-key]')
-    const target=row && resolve(row.dataset.rowKey)
+    const item=event.target.closest?.('.ecs-item[data-ecs-target]')
+    const row=item || event.target.closest?.('[data-sidebar-list-area] [data-row-key]')
+    const owner=item?.dataset.ecsTarget
+    const target=owner ? (root.contains(item) && owner!==source && canUse(owner) ? {owner} : null)
+      : row && resolve(row.dataset.rowKey)
     highlight(target ? row : null)
     if (!target) {
       if (event.type==='drop') reset()

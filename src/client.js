@@ -8,16 +8,34 @@ import { registerSettings } from './settings.js'
 import { iconFromHtml } from './icons.js'
 import { defaultProject, dropTarget, filterPickers, projectView, routeNewSession, sessionForDrop } from './project-use.js'
 import { viewForTool } from './tool-views.js'
+import { companions } from './fusion.js'
 import {
   STORE, SESSION_USE, readLibrary, newKey, destination, marketKey, packageFor, createSession,
   nextLabel, bindConversion, prepare, submitFirst, mainSession, readHtml,
 } from './model.js'
 
 const ID = 'dsh-component-sessions'
+const COMPONENT_ACTIVITY = ID + '.active'
 
 function start(ctx, React, primitives) {
   const {MenuItemButton,Button} = primitives
   const sessionStatus = ctx.uiSession.sessionStatus
+  // An open component is real view activity, even before the first prompt.
+  // Register a non-tab target; activate it only where the panel is opened.
+  // DSH keeps its blank bit, transcript, and the normal New Session flow.
+  const conversation=ctx.get('uiConversation')
+  const releaseActivity=conversation?.views?.register?.({
+    target:COMPONENT_ACTIVITY,
+    create:()=>({empty:false,replace:()=>true,apply:()=>true}),
+    isActive:visible=>visible===true,
+  })
+  function activatePanel(id) {
+    if (!releaseActivity || !ctx.sessions.list.getSnapshot().byId[id]?.blank) return false
+    const binding=ctx.sessions.binding(id)
+    if (!binding) return false
+    conversation.binding(binding).activate(COMPONENT_ACTIVITY)
+    return true
+  }
   const library = readLibrary(localStorage)
   const subscribers = new Set()
   const panels = new Map()
@@ -28,6 +46,7 @@ function start(ctx, React, primitives) {
   const managed = item=>isManaged(item,rules)
   const findView = key=>views.find(v=>v.key===key)
   let grants,project=null,hiddenRows=[],hiddenSpaces=new Set(),useVersion=0
+  let links=[],group=null,groupVersion=0,groupSignature=''
   const selection=new Map()
   const observing=new Set()
   const pickerListeners=new Set()
@@ -106,15 +125,96 @@ function start(ctx, React, primitives) {
     for (const f of subscribers) f()
   }
   const header = connectHeader(ctx,React,()=>rows,()=>
-    pending && pending.origin===current ? pending.item.key : project?.key || opened(current)?.key,activePage,permitted)
+    pending && pending.origin===current ? pending.item.key : project?.key || opened(current)?.key,
+    ()=>group ? {options:{id:group.members.find(m=>m.key===group.active).id}} : activePage(),permitted,
+    ()=>group?.members.map(m=>m.id))
   function canUse(key) {
     const view=findView(key)
     return projectView(view,byKey(key),rules) && (view.generated || !!pageEntry(view))
   }
-  function permitted() {
+  function grantsHere() {
     return new Set((grants || []).filter(([id,key])=>id===current && !byId(id) && canUse(key)).map(([,key])=>key))
   }
+  function permitted() {
+    const allowed=grantsHere()
+    if (group && group.sessionId===current) for (const m of group.members) allowed.add(m.key)
+    return allowed
+  }
+  function connections(key) {
+    return links.filter(pair=>pair.includes(key)).map(([owner,guest])=>{
+      const other=owner===key?guest:owner
+      return {owner,key:guest,label:byKey(other)?.label || findView(other)?.label || '已停用的组件'}
+    })
+  }
+  // Older hosts also return version 2 and grants, but have no workspace
+  // scoping or fusion RPC. Never grant an unscoped view or mint a partial
+  // project session. Recheck after a host-only reload on the next gesture.
+  function loadAccess(snapshot) {
+    links=Array.isArray(snapshot.links) ? snapshot.links : []
+    grants=Array.isArray(snapshot.links) && Array.isArray(snapshot.grants) ? snapshot.grants : undefined
+  }
+  async function requireAccess() {
+    if (grants) return
+    loadAccess(await request('snapshot'))
+    if (!grants) throw Error('组件扩展后台仍是旧版。请完全退出并重新打开 DSH，再拖入组件。')
+  }
+  async function fuse(owner,key,enabled) {
+    if (enabled && (!canUse(owner) || !canUse(key) || owner===key)) return
+    await requireAccess()
+    if (disposed) return
+    const label=byKey(key)?.label || findView(key)?.label
+    links=await request('fusion',{owner,key,enabled,label})
+    if (disposed) return
+    syncGroup()
+    header.sync()
+    notify()
+    if (enabled) await openComponent(owner)
+  }
+  function syncGroup() {
+    const base=!pending && (project || (opened(current) && panels.get(current)))
+    const keys=base && !base.past && canUse(base.key) && (base.html || !base.file) ?
+      companions(links,base.key).filter(canUse) : []
+    const signature=keys.length ? JSON.stringify([current,base.key,!!base.project,...keys]) : ''
+    if (signature===groupSignature) return
+    groupSignature=signature
+    const tick=++groupVersion
+    group=null
+    if (!signature) return
+    const id=current
+    const load=async key=>{
+      const view=findView(key)
+      const member={key,id:view.id,label:byKey(key)?.label || view.label,
+        entry:view.generated?null:pageEntry(view)}
+      if (view.generated && key!==base.key) {
+        const r=await ctx.connection.rpc.call('/'+panelName(key),'read',{},AbortSignal.timeout(6500))
+        if (!r.ok || !r.value?.html) throw Error('无法读取「'+member.label+'」。')
+        member.html=r.value.html
+      }
+      return member
+    }
+    Promise.all([base.key,...keys].map(load)).then(members=>{
+      if (disposed || tick!==groupVersion || mainSession(ctx)!==id) return
+      group={sessionId:id,owner:base.key,active:base.key,members}
+      header.sync()
+      notify()
+      if (mainRoot(id)?.querySelector('.ecs-marker')) header.select(id,members[0].id)
+    }).catch(error=>{
+      if (tick!==groupVersion) return
+      groupSignature=''
+      announce(error.message)
+    })
+  }
+  function switchMember(id,key) {
+    const member=group?.members.find(m=>m.key===key)
+    if (!member || current!==id || group.sessionId!==id) return
+    ++navigation
+    group={...group,active:key}
+    header.sync()
+    updateLayout(id,{chat:false,layout:'side'})
+    header.select(id,member.id)
+  }
   function forget(key) {
+    links=links.filter(pair=>!pair.includes(key))
     if (pending?.item.key===key) clearDraft()
     const item=byKey(key)
     if (item && !managed(item) && item.sessionId===current) {
@@ -124,16 +224,18 @@ function start(ctx, React, primitives) {
     grants=grants?.filter(([,k])=>k!==key)
     for (const [id,k] of selection) if (k===key) selection.delete(id)
     if (project?.key===key) dismissUse()
+    syncGroup()
   }
   function dismissUse() {
     ++useVersion
     project=null
+    syncGroup()
     header.sync()
     notify()
     if (current) header.select(current,'chat')
   }
   async function displayUse(id,key,chat=true) {
-    if (disposed || current!==id || !permitted().has(key) || pending?.sending) return
+    if (disposed || current!==id || !grantsHere().has(key) || pending?.sending) return
     clearDraft()
     const tick=++useVersion
     const view=findView(key)
@@ -143,10 +245,15 @@ function start(ctx, React, primitives) {
       if (!result.ok || !result.value?.html) throw Error('不能打开组件，请检查插件是否已启用。')
       html=result.value.html
     }
-    if (disposed || tick!==useVersion || current!==id || !permitted().has(key)) return
+    const scope=await request('scope',{sessionId:id,key,project:true})
+    if (disposed || tick!==useVersion || current!==id || !grantsHere().has(key)) return
     selection.set(id,key)
-    project={...view,label:byKey(key)?.label || view.label,sessionId:id,project:true,layout:'side',chat,html}
+    const space=ctx.workspaces.list.getSnapshot().items.find(w=>w.sessionIds.includes(id))
+    project={...view,label:byKey(key)?.label || view.label,sessionId:id,project:true,layout:'side',chat,html,
+      scope,workspaceLabel:space?.title || space?.path?.split(/[\\/]/).pop()}
+    syncGroup()
     header.sync()
+    activatePanel(id)
     notify()
     window.dispatchEvent(new Event('dsh-panel-editor-change'))
     requestAnimationFrame(()=>{
@@ -164,13 +271,9 @@ function start(ctx, React, primitives) {
     if (dropping || pending?.sending || !canUse(key)) return
     dropping=true
     try {
-      // The client may have refreshed before the desktop host. Recheck on
-      // the next drag so a plugin-only reload also works without a page reload.
-      if (!grants) {
-        const snapshot=await request('snapshot')
-        if (disposed || !canUse(key)) return
-        grants=snapshot.grants
-      }
+      if (target.owner) return await fuse(target.owner,key,true)
+      await requireAccess()
+      if (disposed || !canUse(key)) return
       const id=await sessionForDrop(ctx.sessions,target,grants)
       if (disposed || !id || byId(id) || !canUse(key)) return
       await ctx.sessions.using(id,SESSION_USE,async()=>{
@@ -198,7 +301,7 @@ function start(ctx, React, primitives) {
       if (observing.has(marker)) continue
       observing.add(marker)
       try {
-        if (!permitted().has(view.key)) {
+        if (!grantsHere().has(view.key)) {
           grants=await request('grant',{sessionId:id,key:view.key,enabled:true})
           if (!disposed) header.sync()
         }
@@ -211,7 +314,7 @@ function start(ctx, React, primitives) {
   function restoreBlank() {
     if (!catalogReady || !current || dropping || pending || project || selection.has(current) ||
         !ctx.sessions.list.getSnapshot().byId[current]?.blank) return
-    const key=[...permitted()].at(-1)
+    const key=[...grantsHere()].at(-1)
     if (!key) return
     selection.set(current,key)
     attempt(displayUse)(current,key)
@@ -222,6 +325,7 @@ function start(ctx, React, primitives) {
       return {...v,dedicated:entry?.dedicated || v.dedicated,icon:entry?.icon || v.icon,managed:managed(entry || v)}
     })
     if (project && !canUse(project.key)) dismissUse()
+    syncGroup()
     header.sync()
     restoreBlank()
     notify()
@@ -288,7 +392,7 @@ function start(ctx, React, primitives) {
     if (!Array.isArray(entries) || disposed) return
     hostHome = snapshot.home
     rules = snapshot.associations || {}
-    grants = snapshot.grants
+    loadAccess(snapshot)
     library.items = library.items.filter(item=>{
       if (!snapshot.deleted.some(([key,id])=>item.key===key && item.sessionId===id)) return true
       panels.delete(item.sessionId)
@@ -439,7 +543,7 @@ function start(ctx, React, primitives) {
     sessionStatus,
     canUse,resolveDrop,onDrop:attempt(dropComponent),
     onNew: attempt(createPanel),
-    onOpen: attempt(key => byKey(key) ? reopen(byKey(key)) : openEntry(findView(key))),
+    onOpen: attempt(openComponent),connections,onDetach:attempt((owner,key)=>fuse(owner,key,false)),
     onArchive: attempt(key=>archivePanel(key,true)),
     onRestore: attempt(async key=>{ await archivePanel(key,false); return true }),
     onDelete: askDelete,
@@ -469,6 +573,7 @@ function start(ctx, React, primitives) {
     pending = undefined
     draft?.dispose?.()
     if (draft && !disposed) {
+      syncGroup()
       header.sync()
       notify()
       if (draft.panel && current===draft.origin && !draft.sending) {
@@ -488,9 +593,16 @@ function start(ctx, React, primitives) {
   // label is unavailable or ambiguous. The title in the list can be an alias.
   function showPanel(item, placeCursor = true) {
     const id = item.sessionId
+    syncGroup()
+    if (group && group.active!==item.key && group.owner===item.key) {
+      group={...group,active:item.key}
+      header.sync()
+      notify()
+    }
     if (item.dedicated) publish(id,{layout:'side',chat:false})
     const tick = ++navigation
     const preview = item.file && panels.get(id)?.html
+    const activated = (preview || (item.dedicated && pageEntry(item))) && activatePanel(id)
     const firstChat=panels.get(id)?.firstChat
     const needsInput = firstChat || pendingLabel(sessionStatus.getSnapshot().get(id))
     const target = needsInput ? '对话' : item.file ? (preview ? findView(item.key)?.label || '组件' : '对话') : item.slot === 'conversation.view' ?
@@ -502,7 +614,7 @@ function start(ctx, React, primitives) {
         if (left) requestAnimationFrame(() => afterMount(left - 1))
         return
       }
-      if (firstChat && root.dataset.contentPhase==='hero' && left) {
+      if ((firstChat || activated) && root.dataset.contentPhase==='hero' && left) {
         requestAnimationFrame(()=>afterMount(left-1))
         return
       }
@@ -523,20 +635,33 @@ function start(ctx, React, primitives) {
   async function reopen(item) {
     if (!item || disposed) return
     clearDraft()
-    if (item.packageName && findView(item.key)?.dedicated) {
-      item.dedicated=true
-      item.unsent=false
+    if (item.unsent) return openComponent(item.key)
+    const intent=openIntent
+    // The component cache can paint before DSH has its first session list.
+    // Join the controller's in-flight refresh before retaining the existing id.
+    if (!ctx.sessions.list.getSnapshot().byId[item.sessionId]) {
+      await ctx.sessions.refresh()
+      if (disposed || intent!==openIntent || byKey(item.key)!==item) return
+      if (!ctx.sessions.list.getSnapshot().byId[item.sessionId]) {
+        throw Error('未能加载「'+item.label+'」的原会话，请检查 DSH 会话列表后重试。')
+      }
     }
-    if (item.unsent) return openEntry(item)
-    await ctx.sessions.using(item.sessionId, SESSION_USE, () => {
+    await ctx.sessions.using(item.sessionId, SESSION_USE, async () => {
       if (disposed) return
+      if (intent!==openIntent) return
       ctx.uiWorkspace.openSession(item.sessionId)
+      for (let n=0;n<120 && (mainSession(ctx)!==item.sessionId || !mainRoot(item.sessionId));n++) {
+        if (disposed || intent!==openIntent) return
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+      }
+      if (intent!==openIntent || disposed) return
+      if (mainSession(ctx)!==item.sessionId || !mainRoot(item.sessionId)) throw Error('未能切换到组件会话，请重新打开。')
       attach(item)
       sync()
       showPanel(item)
     })
   }
-  async function provision(item) {
+  async function provision(item, dedicated=false) {
     const market = Boolean(item.module && !item.generated)
     if (market) item.packageName = await packageFor(ctx, item.module)
     if (item.generated) {
@@ -547,16 +672,15 @@ function start(ctx, React, primitives) {
       const cwd = destination(getRoot(),item.label,item.key)
       const sessionId = await createSession(ctx,cwd,false)
       await request('seed',{sessionId,key:item.key,html:result.value.html})
-      Object.assign(item,{cwd,sessionId,unsent:true})
+      Object.assign(item,{cwd,sessionId,unsent:!dedicated})
       attach(item)
       return
     }
     const root = getRoot()
     const cwd = destination(root, item.label, market ? 'plugin-' + newKey() : item.key)
     if (disposed) throw Error('插件已重新加载。')
-    const develop = market && !item.dedicated
-    const sessionId = await createSession(ctx, cwd, develop)
-    Object.assign(item, { cwd, root, sessionId, unsent: develop })
+    const sessionId = await createSession(ctx, cwd, market && !dedicated)
+    Object.assign(item, { cwd, root, sessionId, unsent: market && !dedicated })
     library.root = root
     attach(item)
     try {
@@ -605,46 +729,30 @@ function start(ctx, React, primitives) {
     decision?.resolve(choice)
     for (const f of subscribers) f()
   }
-  const launching=new Map()
-  async function openEntry(entry) {
-    if (!entry || pending?.sending) return
-    // An opt-in page must never see the conversation that happened to be
-    // open when the user clicked it. A deliberate project drop uses displayUse.
-    if (entry.dedicated) {
-      if (!canUse(entry.key)) throw Error('组件还未加载，请检查对应插件是否已启用。')
-      clearDraft()
-      const tick=++navigation
-      const origin=mainSession(ctx)
-      if (!launching.has(entry.key)) {
-        const next={...entry,entryLabel:entry.label}
-        launching.set(entry.key,provision(next).then(()=>next).finally(()=>launching.delete(entry.key)))
+  // Selecting a library entry owns a conversation. Ctrl+click on a raw
+  // plugin entry can still prepare a draft without creating anything.
+  const launching = new Map()
+  let openIntent=0
+  async function openComponent(key) {
+    if (pending?.sending) throw Error('请等当前消息发送完成。')
+    const intent=++openIntent
+    clearDraft()
+    let item=byKey(key)
+    if (!item) {
+      const entry=findView(key)
+      if (!entry || !canUse(key)) throw Error('组件还未加载，请检查对应插件是否已启用。')
+      if (!launching.has(key)) {
+        const next={...entry,entryLabel:entry.label,dedicated:true}
+        launching.set(key,provision(next,true).then(()=>next).finally(()=>launching.delete(key)))
       }
-      const item=await launching.get(entry.key)
-      if (disposed || tick!==navigation || mainSession(ctx)!==origin || !managed(item) || byKey(item.key)!==item) return
-      return reopen(item)
+      item=await launching.get(key)
     }
-    let id=mainSession(ctx)
-    if (!id || !mainRoot(id)) {
-      // The settings screen detaches the main conversation. Return to its
-      // existing seat. Opening a page must not provision a developer session.
-      const sessions=ctx.sessions.list.getSnapshot().byId
-      id=[id,current,...trail].find(key=>key && sessions[key]) ||
-        Object.values(sessions).find(s=>s?.blank && !s.running && !byId(s.id))?.id
-      if (!id) throw Error('请先打开一个会话。')
-      const tick=++navigation
-      ctx.uiWorkspace.openSession(id)
-      for (let n=0;n<90 && (id!==mainSession(ctx) || !mainRoot(id));n++) {
-        if (disposed || navigation!==tick) return
-        await new Promise(resolve=>requestAnimationFrame(resolve))
-      }
-      if (id!==mainSession(ctx) || !mainRoot(id)) throw Error('暂时无法打开该会话。')
+    if (intent!==openIntent || disposed || !item || !managed(item)) return
+    if (item.packageName || item.imported) {
+      item.dedicated=true
+      item.unsent=false
     }
-    startDraft({...entry,key:entry.key || marketKey(entry),entryLabel:entry.label},false)
-    if (mainRoot(id).dataset.contentPhase!=='hero' && !header.select(id,entry.id)) {
-      const tabs = [...document.querySelectorAll('[data-conversation-tabs] [role=tab]')]
-        .filter(el=>el.textContent.trim()===entry.label && el.getClientRects().length)
-      if (tabs.length===1) tabs[0].click()
-    }
+    await reopen(item)
   }
   function startDraft(item,edit=true) {
     const origin = mainSession(ctx)
@@ -663,6 +771,7 @@ function start(ctx, React, primitives) {
     drafts.set(item.key, draft)
     draft.dispose = composer.begin(origin,draft,mainRoot(origin).dataset.contentPhase==='hero')
     pending = draft
+    syncGroup()
     header.sync()
     notify()
     if (draft.panel && edit) {
@@ -744,13 +853,21 @@ function start(ctx, React, primitives) {
   function onClick(event) {
     if (disposed || !event.isTrusted || event.defaultPrevented || event.button !== 0) return
     const button = event.target.closest?.('button')
+    if (!event.ctrlKey && group && button?.closest('[data-conversation-tabs]')) {
+      const member=group.members.find(m=>findView(m.key)?.label===button.textContent.trim())
+      if (member) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        return switchMember(current,member.key)
+      }
+    }
     if (!event.ctrlKey && button?.closest('[data-conversation-tabs]')) {
       navigation++
       const id = current
       if (id && permitted().size) {
         const entry=resolveEntry(ctx,button)
         const view=entry && views.find(v=>v.id===entry.id && v.module===entry.module)
-        if (view && permitted().has(view.key) && project?.key!==view.key) {
+        if (view && grantsHere().has(view.key) && project?.key!==view.key) {
           event.preventDefault()
           event.stopImmediatePropagation()
           attempt(displayUse)(id,view.key,false)
@@ -797,6 +914,7 @@ function start(ctx, React, primitives) {
         }
         publish(id, { version: (prev?.version || 0) + 1, html, latest: html, previous: prev?.latest,
           canRollback: Boolean(prev?.latest), past: false, error: '' })
+        syncGroup()
         // On first render only. Do not take the user away from Chat on every edit.
         if (!prev?.latest) {
           syncView()
@@ -856,8 +974,9 @@ function start(ctx, React, primitives) {
   }
   const layoutItem=id=>draftPage()?.panel || (project?.sessionId===id && project) || panels.get(id)
   const viewApi = {
-    uses:()=>[...permitted()].map(key=>({key,label:byKey(key)?.label || findView(key)?.label})),
-    use:attempt(displayUse),
+    group:()=>group,
+    uses:()=>[...new Set([...(group?.members.map(m=>m.key) || []),...grantsHere()])].map(key=>({key,label:byKey(key)?.label || findView(key)?.label})),
+    use:attempt((id,key)=>group?.members.some(m=>m.key===key)?switchMember(id,key):displayUse(id,key,false)),
     page:activePage,first:()=>draftPage()?.panel || null,form:()=>draftPage()?.Form,
     openChat(id) {
       updateLayout(id,{chat:true,layout:'side'})
@@ -883,10 +1002,7 @@ function start(ctx, React, primitives) {
     },
     develop: attempt(id=>{
       if (project?.sessionId!==id) return
-      const item=byKey(project.key)
-      if (item) return reopen(item)
-      const entry=findView(project.key)
-      if (entry) startDraft({...entry,entryLabel:entry.label})
+      return openComponent(project.key)
     }),
     removeUse: attempt(async id=>{
       if (project?.sessionId!==id) return
@@ -895,13 +1011,14 @@ function start(ctx, React, primitives) {
       selection.delete(id)
       if (project?.sessionId===id && project.key===key) {
         dismissUse()
-        const remaining=[...permitted()].at(-1)
+        const remaining=[...grantsHere()].at(-1)
         if (remaining && mainRoot(id)?.dataset.contentPhase==='hero') await displayUse(id,remaining)
       }
       else header.sync()
     }),
     showing: id => Boolean(mainRoot(id)?.querySelector('.ecs-marker')),
     closeChat(id) {
+      if (group?.sessionId===id) return switchMember(id,group.active)
       if (project && project.sessionId===id && !draftPage()) {
         updateLayout(id,{chat:false,layout:'side'})
         header.select(id,project.id)
@@ -937,6 +1054,9 @@ function start(ctx, React, primitives) {
     rollback(id) {
       const value = panels.get(id)
       if (value?.previous) publish(id, { html: value.past ? value.latest : value.previous, past: !value.past })
+      syncGroup()
+      header.sync()
+      notify()
     },
   }
   for (const item of library.items) publish(item.sessionId, {})
@@ -948,9 +1068,12 @@ function start(ctx, React, primitives) {
   const projectEditors=new Map()
   window[editorKey] = (id,name)=>{
     const key=name.slice(10)
-    if (id===current && name.startsWith('dsh-panel-') && permitted().has(key)) {
+    if (id===current && name.startsWith('dsh-panel-') && (grantsHere().has(key) || group?.members.some(m=>m.key===key))) {
       if (!projectEditors.has(key)) projectEditors.set(key,{shown(sessionId) {
-        if (project?.sessionId===sessionId && project.key===key) viewApi.shown(sessionId)
+        if (group?.members.some(m=>m.key===key)) {
+          if (group.active!==key) switchMember(sessionId,key)
+          else viewApi.shown(sessionId)
+        } else if (project?.sessionId===sessionId && project.key===key) viewApi.shown(sessionId)
         else if (!dropping && !pending) attempt(displayUse)(sessionId,key,false)
       }})
       return projectEditors.get(key)
@@ -981,6 +1104,7 @@ function start(ctx, React, primitives) {
     if (current !== previous) {
       ++useVersion
       project=null
+      syncGroup()
       header.sync()
       if (previous) {
         const at = trail.indexOf(previous)
@@ -1043,6 +1167,7 @@ function start(ctx, React, primitives) {
     releaseDeletion()
     releaseActions()
     composer.dispose()
+    releaseActivity?.()
     sidebar.dispose()
     clearTimeout(toastTimer)
     status.remove()

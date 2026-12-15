@@ -1,6 +1,6 @@
 {
   "name": "dsh-component-sessions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH 组件扩展 · 在 DeepSeek Harness 中用对话创建组件，拖到项目会话里使用，在侧栏继续开发。",
   "license": "MIT",
   "repository": "github:kafnosake/dsh-component-extensions",

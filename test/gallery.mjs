@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 
-test('managed gallery opens from the sidebar without a duplicated tab or a new editing session',async t=>{
+test('managed gallery opens one dedicated session and preserves its draft on return',async t=>{
   const url = new URL(process.env.ECS_TEST_WEB_URL)
   assert.equal(url.origin,'http://127.0.0.1:18370')
   const {chromium} = createRequire(import.meta.url)('playwright-core')
@@ -47,17 +47,23 @@ test('managed gallery opens from the sidebar without a duplicated tab or a new e
   const before=await id()
   await gallery.click()
   await page.getByText('图库',{exact:true}).first().waitFor({timeout:4000})
-  assert.equal(await id(),before)
+  const dedicated=await id()
+  assert.notEqual(dedicated,before)
   assert.equal(await tab.getAttribute('aria-selected'),'true')
   assert.equal(await page.locator('.ecs-first textarea:visible').count(),0)
   await page.getByRole('tab',{name:'对话',exact:true}).click()
   await page.getByRole('separator',{name:'调整对话宽度'}).waitFor()
-  await page.locator('.ecs-first textarea').fill('第一次编辑')
+  const field=page.locator('[data-conversation-variant=main] [contenteditable=true]:visible').first()
+  await field.fill('第一次编辑')
   await button('收起侧边对话').click()
   assert.equal(await page.locator('.ecs-first textarea:visible').count(),0)
+  await home()
+  await gallery.click()
+  await page.getByText('图库',{exact:true}).first().waitFor()
+  assert.equal(await id(),dedicated)
   await page.getByRole('tab',{name:'对话',exact:true}).click()
-  assert.equal(await page.locator('.ecs-first textarea').inputValue(),'第一次编辑')
-  await page.locator('.ecs-first textarea').press('Escape')
+  assert.equal(await field.innerText(),'第一次编辑')
+  await home()
   await tab.waitFor({state:'hidden'})
   await page.getByText('图库',{exact:true}).first().waitFor({state:'hidden'})
   await button('更多会话视图').click()
