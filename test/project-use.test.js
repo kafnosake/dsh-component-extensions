@@ -73,7 +73,7 @@ test('global new session leaves an editor for the previous project without overr
   assert.equal(Object.hasOwn(service,'startSession'),false)
 })
 
-test('project grants survive reopen, are distinct from edit sessions and vanish on archive or release',async t=>{
+test('project grants survive hiding and reopening and vanish on release',async t=>{
   const folder=await temp(t)
   const db=createCatalog(folder)
   await db.put(owner)
@@ -90,9 +90,11 @@ test('project grants survive reopen, are distinct from edit sessions and vanish 
   await assert.rejects(db.grant('a',key,true))
   await db.associate(key,true)
   await db.grant('b',key,true)
-  await db.put({...owner,archived:true})
-  assert.deepEqual((await db.snapshot()).grants,[])
-  await assert.rejects(db.grant('a',key,true))
+  await db.setHidden(key,true)
+  await db.put({...owner,label:'新名字'})
+  assert.deepEqual((await db.snapshot()).grants,[['b',key]])
+  assert.deepEqual((await db.snapshot()).hidden,[key])
+  await db.grant('a',key,true)
 })
 
 test('tab access is session local, allows multiple components, and retains unrelated views',()=>{
@@ -159,6 +161,15 @@ test('project controls need an attached owner frame, never receive developer pol
   assert.match(section.text({session}),/项目会话/)
   assert.doesNotMatch(section.text({session}),/component\.html/)
   assert.equal(section.text({session:sessions.get('b')}),'')
+  const other='0123456789abcde1'
+  assert.equal((await rpc('grant',{key:other,enabled:true})).ok,true)
+  assert.equal((await rpc('activate',{token:'both',members:[key,other]})).ok,true)
+  const paired=rpc('listen',{token:'both'})
+  await rpc('grant',{key:other,enabled:false})
+  assert.equal((await paired).value,null)
+  assert.deepEqual(visible('a'),[])
+  assert.equal((await rpc('activate',{token:'stale',members:[key,other]})).ok,false)
+  assert.equal((await rpc('activate',{token:'live'})).ok,true)
   const waiting=rpc('listen',{token:'live'})
   await rpc('grant',{enabled:false})
   assert.equal((await waiting).value,null)

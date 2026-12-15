@@ -2,7 +2,27 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {catalogEntry} from '../src/storage.js'
 import {readLibrary} from '../src/model.js'
+import {sidebarVisibility} from '../src/catalog.js'
 import { componentRoot, workspaceRows, componentState, setComponentState, pendingLabel, requestSnapshot, retireWorkspace } from '../src/catalog.js'
+
+test('hiding works before a host upgrade and syncs only the last local choice afterwards',async()=>{
+  const cache={items:[]}, writes=[]
+  const open=state=>sidebarVisibility(state,()=>{},async(key,hidden)=>writes.push([key,hidden]))
+  const old=open(cache)
+  await old.restore({})
+  await old.set('A',true)
+  await old.set('B',true)
+  await old.set('B',false)
+  const reopened=structuredClone(cache)
+  await open(reopened).restore({})
+  assert.deepEqual(reopened.hidden,['A'])
+  assert.deepEqual(writes,[])
+  await open(reopened).restore({hidden:['B','C']})
+  assert.deepEqual(reopened.hidden,['C','A'])
+  assert.deepEqual(writes,[['A',true],['B',false]])
+  await open(reopened).restore({hidden:['C','A']})
+  assert.equal(writes.length,2)
+})
 
 test('a temporarily missing directory handler recovers on a fresh read', async () => {
   let calls = 0

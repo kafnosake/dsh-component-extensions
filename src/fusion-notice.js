@@ -2,10 +2,10 @@ import {randomUUID} from 'node:crypto'
 
 const kind='dsh-component-sessions/fusion'
 
-// A notice belongs to a newly created link, not to a tab, a project grant
-// or a particular mount of the editor. Pre-existing links have no receipt.
-export function pendingNotices(state,owner,members) {
-  return state.fusionNotices.filter(n=>n.owner===owner && members.includes(n.key))
+// A project grant and a library link have separate receipts, even when
+// the same two components are mounted in both conversations.
+export function pendingNotices(state,owner,members,projectId) {
+  return state.fusionNotices.filter(n=>(projectId ? n.sessionId===projectId : n.owner===owner) && members.includes(n.key))
     .map(n=>({id:n.id,label:state.items.find(item=>item.key===n.key)?.label || n.label}))
 }
 
@@ -47,7 +47,7 @@ export function installFusionNotices(scope,activeUses,getCatalog) {
         !decision.messages.some(m=>m.source?.kind==='user')) return decision
     const session=agent.session
     const use=activeUses.get(session.id)
-    if (session.header?.origin==='subagent' || use?.project || !use?.notices?.length) return decision
+    if (session.header?.origin==='subagent' || !use?.notices?.length) return decision
     // A crash between session admission and catalog rename can leave a
     // pending receipt on disk. The session log is authoritative in that gap.
     const seen=new Set()

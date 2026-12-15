@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 里，让一个会话变成一块无限画布。点「对话」，左边的 AI 可以直接给右边的画布接线、运行。把画布拖进另一个会话，就能在那个项目里继续用。
 
-[下载 v0.1.1 安装包](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.1/dsh-component-sessions-0.1.1.tgz) · [安装与升级](#安装) · [使用指南](docs/guide.md)
+[下载 v0.1.2 安装包](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.2/dsh-component-sessions-0.1.2.tgz) · [安装与升级](#安装) · [使用指南](docs/guide.md)
 
 [![从对话创建潮汐画布，在侧栏接线运行，拖入已有会话，接入画廊并导出独立插件](docs/demo.webp)](https://github.com/kafnosake/dsh-component-extensions/raw/refs/heads/main/docs/demo.mp4)
 
@@ -20,13 +20,15 @@
 
 ## 组件融合
 
-把左侧的「无限画布」拖到「实时视觉小说」上，剧场里就会多出一个画布页签。点「对话」，试着说「把下一幕的三个镜头排到画布上」。你仍在和剧场对话，单独点左侧「无限画布」会回到画布自己的会话。
+把左侧的「无限画布」拖到「实时视觉小说」上，剧场里就会多出一个画布页签。点「对话」，试着说「把下一幕的三个镜头排到画布上」。单击画布页签时，你仍在和剧场对话。按住 Ctrl 点击画布页签，就能回到画布自己的会话。
+
+只想在某个项目里一起用这两个组件，可以把它们分别拖进同一个会话。在「…」里可以单独移除其中任何一个，其他会话不受影响。
 
 拖拽时不会调用模型。融合后第一次发消息时，扩展会提醒模型查看双方的接口，之后不再重复。两个组件都可以调用对方主动暴露的接口。示例中的画布和剧场需要另行安装。[查看融合规则和接口](docs/guide.md#组件融合)
 
 ## 安装
 
-下载 [dsh-component-sessions-0.1.1.tgz](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.1/dsh-component-sessions-0.1.1.tgz)，无需解压。在 DSH 的「插件 → 添加插件」中选择这个文件，按提示重新加载。左侧工作区上方会出现「组件」。
+下载 [dsh-component-sessions-0.1.2.tgz](https://github.com/kafnosake/dsh-component-extensions/releases/download/v0.1.2/dsh-component-sessions-0.1.2.tgz)，无需解压。在 DSH 的「插件 → 添加插件」中选择这个文件，按提示重新加载。左侧工作区上方会出现「组件」。
 
 从旧版升级时，安装标识仍为 `dsh-component-sessions`。如果桌面端提示后台仍是旧版，请完全退出并重新打开 DSH。旧版按会话保存的 HTML 组件数据保留在原处，不会自动合并到工作区。
 
@@ -40,7 +42,7 @@
 | 删除组件 | 由本扩展创建或从会话转换的组件 | 删除组件文件并卸载对应的独立插件。专属对话归档，原项目会话保留。 |
 | 卸载独立组件 | 从独立安装包接入的组件 | 卸载该组件的插件并清除本机组件文件。已导出的包保留。 |
 
-只想暂时收起来，选「归档」。点「组件」旁的历史图标就能恢复。
+想把组件收起来，鼠标移到组件名上，点右侧的小眼睛。点「组件」标题旁的叠层图标展开「已隐藏」列表，里面的组件仍能拖拽融合。
 
 ## 开发
 

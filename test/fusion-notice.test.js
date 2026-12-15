@@ -48,10 +48,10 @@ async function fixture(t) {
         assert.deepEqual(decision.messages.slice(0,messages.length),messages)
         return decision.messages.slice(messages.length)
       },
-      async commit(message) {
+      async commit(message,session=editor) {
         const event={type:'user/message',data:message}
-        events.push(event)
-        for(const fn of listeners['session/event']) await fn(editor,event)
+        if (session===editor) events.push(event)
+        for(const fn of listeners['session/event']) await fn(session,event)
         await call('snapshot')
       },
     }
@@ -60,6 +60,25 @@ async function fixture(t) {
   await app.call('put',{sessionId:editor.id,key:owner,label:'剧场',file:'component.html'})
   return {app,start,project}
 }
+
+test('mounting a nested plugin does not consume the child session notice',async t=>{
+  const {app,project}=await fixture(t)
+  await app.call('fusion',{owner:canvas,key:gallery,enabled:true,label:'生图组件'})
+  await app.fuse()
+  await app.mount([owner,canvas,gallery])
+  const [note]=await app.step()
+  assert.match(note.content[0].text,/无限画布/)
+  assert.doesNotMatch(note.content[0].text,/生图组件/)
+  await app.commit(note)
+  await app.call('put',{sessionId:project.id,key:canvas,label:'画布',file:'component.html'})
+  await app.call('activate',{sessionId:project.id,key:canvas,members:[canvas,gallery],token:'child',project:false})
+  const [child]=await app.step({session:project})
+  assert.match(child.content[0].text,/生图组件/)
+  await app.call('fusion',{owner:canvas,key:gallery,enabled:false})
+  await assert.rejects(app.mount([owner,canvas,gallery]),/无法绑定/)
+  await app.mount([owner,canvas])
+  assert.deepEqual(await app.step(),[])
+})
 
 test('one fusion notice follows the next accepted human message, never a prompt preview or a tool step',async t=>{
   const {app,project,start}=await fixture(t)
@@ -88,6 +107,32 @@ test('one fusion notice follows the next accepted human message, never a prompt 
   const later=start()
   await later.mount()
   assert.deepEqual(await later.step(),[])
+})
+
+test('a new grant joins its session once and cannot consume the editor notification',async t=>{
+  const {app,project,start}=await fixture(t)
+  const grant=(key,enabled=true)=>app.call('grant',{sessionId:project.id,key,enabled,label:'画布'})
+  await grant(owner)
+  await grant(canvas)
+  await grant(canvas)
+  assert.deepEqual((await app.call('snapshot')).links,[])
+  await app.mount([owner,canvas],project)
+  const notes=await app.step({session:project})
+  assert.equal(notes.length,1)
+  assert.match(notes[0].content[0].text,/画布/)
+  await app.fuse()
+  await app.mount()
+  await app.commit(notes[0],project)
+  assert.equal((await app.step()).length,1)
+  await grant(canvas)
+  const restored=start()
+  await restored.mount([owner,canvas],project)
+  assert.deepEqual(await restored.step({session:project}),[])
+  await grant(canvas,false)
+  await grant(gallery)
+  await grant(gallery,false)
+  await app.mount([owner,canvas],project)
+  assert.deepEqual(await app.step({session:project}),[])
 })
 
 test('uncommitted, canceled and re-established fusions stay separate; pending links share one notice',async t=>{

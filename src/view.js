@@ -35,7 +35,21 @@ export function previewDocument(html,fused=false) {
 const chat = '.ecs-host:is(:has([data-chat-aside]),[data-draft=chat])'
 const split = chat + '[data-side]'
 const edge = 24
+const chain='M6.5 9.5l3-3M5.4 6.6l-2.5 2.5a2.83 2.83 0 0 0 4 4l2.5-2.5M6.6 5.4l2.5-2.5a2.83 2.83 0 0 1 4 4l-2.5 2.5'
+const halfChain='M1 8h5.5M7 11a3 3 0 0 1 0-6h4.5a3 3 0 0 1 0 6Z'
+const linkMask=path=>`url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='${path}' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/></svg>") center/contain no-repeat`
 const css = `
+.ecs-fused-name::before,
+[data-conversation-tabs] :is([data-ecs-linked],[data-ecs-child]) > span::before,
+.ecs-page-tabs :is([data-ecs-linked],[data-ecs-child])::before {
+  content:""; display:inline-block; width:1em; height:1em; vertical-align:-.14em;
+  margin-inline-end:4px; background:currentColor;
+  mask:${linkMask(chain)};
+}
+[data-conversation-tabs] [data-ecs-child] > span::before,
+.ecs-page-tabs [data-ecs-child]::before {
+  mask:${linkMask(halfChain)}; margin-inline-end:2px;
+}
 .ecs-host, .ecs-conversation { display: contents; }
 .ecs-chat-tools, .ecs-separator { display: none; }
 .ecs-component {
@@ -155,6 +169,40 @@ export function registerDeletion(ctx,React,api,{Modal,Button}) {
   },ConfirmDeletion))
 }
 
+function removalItems(api,h) {
+  return api.grants().map(({key,label,linked})=>({
+    id:'remove:'+key,key,
+    label:linked ? h('span',{title:linked},'从本会话移除「',
+      h('span',{className:'ecs-fused-name','data-ecs-linked':linked,title:linked},label),'」')
+      : '从本会话移除「'+label+'」',
+  }))
+}
+
+// The native tab API accepts plain text only. Keep labels intact for
+// keyboard navigation, Ctrl+click and the host's own view matching.
+function markLinkedTabs(members) {
+  const strip=document.querySelector('[data-conversation-tabs]')
+  const linked=new Map(members.filter(m=>m.linked || m.child).map(m=>[m.tabLabel,m]))
+  if (!strip || !linked.size) return
+  function sync() {
+    for (const tab of strip.querySelectorAll('[role=tab]')) {
+      const member=linked.get(tab.textContent.trim())
+      const previous=tab.dataset.ecsLinked || tab.dataset.ecsChild
+      if (previous && tab.title===previous) tab.removeAttribute('title')
+      delete tab.dataset.ecsLinked
+      delete tab.dataset.ecsChild
+      delete tab.dataset.ecsChildKey
+      if (member?.child) tab.dataset.ecsChildKey=member.key
+      if (member?.linked) tab.dataset.ecsLinked=tab.title=member.linked
+      else if (member?.child) tab.dataset.ecsChild=tab.title=member.child
+    }
+  }
+  sync()
+  const observer=new MutationObserver(sync)
+  observer.observe(strip,{childList:true,subtree:true,characterData:true})
+  return ()=>{observer.disconnect();linked.clear();sync()}
+}
+
 // Add actions to the host's own "…" menu. No permanent component tab
 // is needed for unrelated sessions.
 export function registerActions(ctx, React, MenuItemButton, api) {
@@ -163,18 +211,18 @@ export function registerActions(ctx, React, MenuItemButton, api) {
     const id = api.current()
     if (!id) return null
     const item = api.snapshot(id)
-    function action(name, label, path = 'M2 2h12v12H2zM2 6h12M6 6v8') {
+    function action(name, label, path = 'M2 2h12v12H2zM2 6h12M6 6v8', key) {
       return h(MenuItemButton, {
-        key:name,
-        onSelect() { onDismiss(); api[name](id) },
+        key:key || name,
+        onSelect() { onDismiss(); api[name](id,key) },
         icon:h('svg', {viewBox:'0 0 16 16', width:16, height:16, fill:'none', stroke:'currentColor',
-          strokeWidth:1.25, strokeLinejoin:'round','aria-hidden':true}, h('path',{d:path})),
+          strokeWidth:1.25, strokeLinejoin:'round',strokeLinecap:'round','aria-hidden':true}, h('path',{d:path})),
       }, label)
     }
-    if (!item) return action('convert', '将此会话变成组件')
-    if (item.project) return h(React.Fragment,null,
-      action('develop','开发组件'),action('removeUse','从本会话移除「'+item.label+'」'))
-    if (item.closed || item.archived) return action('open', item.archived ? '从归档恢复组件' : '重新打开组件')
+    if (!item || item.project) return h(React.Fragment,null,
+      item ? action('develop','开发组件') : action('convert','将此会话变成组件'),
+      removalItems(api,h).map(row=>action('removeUse',row.label,undefined,row.key)))
+    if (item.closed || item.archived) return action('open','重新打开组件')
     if (item.packageName && item.dedicated) return action('releasePage','解除管理「'+item.label+'」')
     if (item.packageName) return action('applyPlugin', '检查并准备应用')
     return h(React.Fragment, null,
@@ -212,12 +260,17 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
   function ProjectMenu({item}) {
     const anchorRef=React.useRef(null)
     const [open,setOpen]=React.useState(false)
+    const removals=removalItems(api,h)
     return h(React.Fragment,null,
       h('button',{type:'button',style:{flex:'none'},ref:anchorRef,'aria-label':'组件操作',
         'aria-haspopup':'menu','aria-expanded':open,onClick:()=>setOpen(!open)},'…'),
       h(Menu,{anchor:null,anchorRef,open,portal:true,side:'bottom',onClose:()=>setOpen(false),
-        items:[{id:'develop',label:'开发组件'},{id:'removeUse',label:'从本会话移除「'+item.label+'」'}],
-        onSelect:id=>{setOpen(false);api[id](item.sessionId)}}))
+        items:[{id:'develop',label:'开发组件'},...removals],
+        onSelect:id=>{
+          setOpen(false)
+          if (id==='develop') api.develop(item.sessionId)
+          else api.removeUse(item.sessionId,removals.find(row=>row.id===id)?.key)
+        }}))
   }
   function Toolbar({item}) {
     const {sessionId,side} = item
@@ -367,7 +420,7 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     return h('div',{className:'ecs-plugin-page',ref:root},renderSlot(slot,{}, {only:entry.options.id}))
   }
   function Fusion({group,item,renderSlot,scope}) {
-    const bridge=React.useMemo(()=>fusionBridge(group.members),[group.members])
+    const bridge=React.useMemo(()=>fusionBridge(group.members,group.plan),[group.members,group.plan])
     const active=React.useRef(group.active)
     active.current=group.active
     React.useEffect(()=>{
@@ -402,6 +455,7 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     const item = first || saved
     const currentGroup=React.useSyncExternalStore(subscribe,api.group)
     const group=!first && currentGroup?.sessionId===sessionId && currentGroup?.owner===item?.key ? currentGroup : null
+    React.useLayoutEffect(()=>main && group && !hero ? markLinkedTabs(group.tabs) : undefined,[main,group?.tabs,hero])
     const scope=React.useMemo(()=>item?.project ? {mode:'workspace',id:item.scope,label:item.workspaceLabel} :
       {mode:'library'},[item?.project,item?.scope,item?.workspaceLabel])
     const ready = main && item && (entry || item.html) && !item.archived && !item.closed
@@ -412,6 +466,8 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
       blank && h('div',{className:'ecs-page-tabs',role:'tablist'},
         h('button',{type:'button',role:'tab','aria-selected':!!item.chat,onClick:()=>api.openChat(sessionId)},'对话'),
         item.project || group ? api.uses().map(tab=>h('button',{key:tab.key,type:'button',role:'tab',
+          'data-ecs-linked':tab.linked,'data-ecs-child':tab.child,title:tab.linked || tab.child,
+          'data-ecs-child-key':tab.child ? tab.key : undefined,
           'aria-selected':!item.chat && tab.key===(group?.active || item.key),
           onClick:()=>tab.key===(group?.active || item.key)?api.closeChat(sessionId):api.use(sessionId,tab.key,false)},tab.label))
           : h('button',{type:'button',role:'tab','aria-selected':!item.chat,onClick:()=>api.closeChat(sessionId)},item.label),

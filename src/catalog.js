@@ -25,6 +25,47 @@ export async function requestSnapshot(rpc, signal) {
   }
 }
 
+// The web bundle can refresh while Desktop still runs an older host.
+// Visibility is local first. Only replay keys edited on this client.
+export function sidebarVisibility(library,save,send) {
+  const pending=library.pendingHidden ??= {}
+  let supported=false
+  function toggle(keys,key,hidden) {
+    if (hidden) keys.add(key)
+    else keys.delete(key)
+  }
+  async function sync(key,hidden) {
+    if (!supported) return
+    await send(key,hidden)
+    if (pending[key]===hidden) {
+      delete pending[key]
+      save()
+    }
+  }
+  return {
+    restore(snapshot) {
+      supported=Array.isArray(snapshot.hidden)
+      const keys=new Set(supported ? snapshot.hidden : library.hidden)
+      const changes=Object.entries(pending)
+      for (const [key,hidden] of changes) toggle(keys,key,hidden)
+      library.hidden=[...keys]
+      return Promise.all(changes.map(([key,hidden])=>sync(key,hidden)))
+    },
+    set(key,hidden) {
+      const keys=new Set(library.hidden)
+      toggle(keys,key,hidden)
+      library.hidden=[...keys]
+      pending[key]=hidden
+      save()
+      return sync(key,hidden)
+    },
+    forget(key) {
+      delete pending[key]
+      library.hidden=library.hidden?.filter(k=>k!==key)
+    },
+  }
+}
+
 // DSH keeps the actual workspaces and session lifetimes. Only the sidebar
 // presentation moves to the component directory, keyed by both path and id.
 function canonical(path) {

@@ -57,17 +57,19 @@ async function setup(t) {
   return {cwd,root,services,agent,cat:createCatalog(join(root,'catalog'))}
 }
 
-test('old removed rows are recoverable in the new archived directory, including stale UI caches',async t=>{
+test('old archived components become hidden without being disabled',async t=>{
   const {cat} = await setup(t)
   const legacy = {...item,closed:true,removed:true}
   await cat.put(legacy)
-  assert.equal((await cat.list())[0].archived,true)
+  assert.deepEqual((await cat.snapshot()).hidden,[item.key])
+  assert.equal((await cat.list())[0].closed,false)
   assert.equal(readLibrary({getItem:()=>JSON.stringify({items:[legacy]})}).items[0].archived,true)
   await cat.put({...item,archived:false,updatedAt:20})
   assert.equal((await cat.list())[0].archived,false)
   const external = JSON.stringify(['third-party','conversation.view','app'])
   await cat.associate(external,'archived')
-  assert.equal((await cat.associations())[external],'archived')
+  assert.equal((await cat.associations())[external],true)
+  assert.ok((await cat.snapshot()).hidden.includes(external))
 })
 
 test('permanent deletion rejects stale identities and prevents cached clients resurrecting the item',async t=>{
