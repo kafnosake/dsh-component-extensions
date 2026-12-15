@@ -20,6 +20,7 @@ export function catalogEntry(raw) {
     throw Error('组件文件标识无效。')
   }
   for (const name of ['closed','autoName','unsent','workspaceOnly','standalone','installed','imported']) item[name] = raw[name] === true
+  if (item.packageName && raw.dedicated===true) item.dedicated=true
   item.archived = raw.archived === true || raw.removed === true
   if (item.archived) item.closed = true
   item.icon = safeIcon(raw.icon)

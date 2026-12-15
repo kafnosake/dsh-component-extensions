@@ -171,6 +171,7 @@ export function registerActions(ctx, React, MenuItemButton, api) {
     if (item.project) return h(React.Fragment,null,
       action('develop','开发组件'),action('removeUse','从本会话移除「'+item.label+'」'))
     if (item.closed || item.archived) return action('open', item.archived ? '从归档恢复组件' : '重新打开组件')
+    if (item.packageName && item.dedicated) return action('releasePage','解除管理「'+item.label+'」')
     if (item.packageName) return action('applyPlugin', '检查并准备应用')
     return h(React.Fragment, null,
       item.html && !api.showing(id) && action('open', '打开组件'),
@@ -340,7 +341,7 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
     const item = first || saved
     const ready = main && item && (entry || item.html) && !item.archived && !item.closed
     const initial = ready && first && entry
-    const blank = ready && hero && (initial || item.project)
+    const blank = ready && hero && (initial || item.project || item.dedicated)
     const side = ready && item.layout==='side' ? item.side || 'left' : undefined
     return h(React.Fragment,null,
       blank && h('div',{className:'ecs-page-tabs',role:'tablist'},
@@ -352,7 +353,7 @@ export function registerSurface(ctx, React, api, {Modal,Button,Menu}) {
         item.project && h(ProjectMenu,{item})),
       h('div',{className:'ecs-host',ref:host,'data-side':side,'data-ready':ready?'':undefined,
       'data-page':main && entry?'':undefined,'data-first':initial?'':undefined,'data-draft':blank?(item.chat?'chat':'page'):undefined,
-      'data-project':ready && item.project?'':undefined,
+      'data-project':ready && (item.project || item.dedicated)?'':undefined,
       style:{'--ecs-width':(item?.width||420)+'px'}},
       h('div',{className:'ecs-conversation'},ready && item.layout && h(Toolbar,{item}), children,
         initial && h(api.form())),

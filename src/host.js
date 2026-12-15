@@ -116,7 +116,10 @@ export function apply(ctx) {
             // Resolve this on the DSH host, independent of the browser OS.
             value.home = homedir()
             for (const [,id] of value.deleted) if (!bindings.has(id)) retired.add(id)
-            for (const item of value.items) retired.delete(item.sessionId)
+            for (const item of value.items) {
+              if (item.packageName && item.dedicated) retired.add(item.sessionId)
+              else retired.delete(item.sessionId)
+            }
             return {ok:true,value}
           }
           if (method === 'delete') {
@@ -179,6 +182,8 @@ export function apply(ctx) {
             finally { if (jobs.get(item.key)===job) jobs.delete(item.key) }
           }
           await catalog.put(data)
+          // A dedicated plugin page uses the ordinary agent and its own tools.
+          if (data.packageName && data.dedicated===true) retired.add(data.sessionId)
           if (data.archived) releaseKey(data.key)
           releaseUse(data.sessionId)
           return {ok:true, value:null}

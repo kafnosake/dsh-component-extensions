@@ -25,7 +25,7 @@ export async function readDeclarations(profile,modules) {
       const meta = manifest.dshComponent
       if (manifest.name===module && meta?.version===1 && typeof meta.view==='string') {
         const tools=Array.isArray(meta.tools) ? meta.tools.filter(s=>typeof s==='string' && /^[\w.-]{1,128}$/.test(s)).slice(0,64) : []
-        declarations.push({module,view:meta.view,library:meta.library===true,icon:safeIcon(meta.icon),tools})
+        declarations.push({module,view:meta.view,library:meta.library===true,...(meta.session==='dedicated'?{session:'dedicated'}:{}),icon:safeIcon(meta.icon),tools})
       }
     } catch { /* An unrelated or disappearing extension cannot block other views. */ }
   }

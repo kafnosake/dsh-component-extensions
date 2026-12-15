@@ -37,8 +37,14 @@ export function isManaged(item, rules) {
 export function withDeclarations(views,definitions) {
   return views.map(view=>{
     const meta = definitions.find(d=>d.module===view.module && d.view===view.id)
-    return meta ? {...view,automatic:meta.library===true,icon:meta.icon,...(meta.tools?.length?{tools:meta.tools}:{})} : view
+    return meta ? {...view,automatic:meta.library===true,...(meta.session==='dedicated'?{dedicated:true}:{}),icon:meta.icon,...(meta.tools?.length?{tools:meta.tools}:{})} : view
   })
+}
+
+function excludedViews(rows,ownerKey,granted) {
+  const dedicated=rows.some(row=>row.key===ownerKey && row.managed && row.dedicated)
+  return rows.filter(row=>(row.managed || dedicated) && row.key!==ownerKey && !granted.has(row.key) &&
+    row.id!=='chat' && row.id!=='trajectory')
 }
 
 // DSH builds both the tabs and the More menu from this snapshot. Keep its
@@ -75,8 +81,7 @@ export function viewRoster(source,registered) {
     original=original.filter(tab=>live.has(tab.id))
     pageId=live.has(PAGE_VIEW) ? page : undefined
     active=ownerKey && rows.find(row=>row.managed && row.key===ownerKey)?.id
-    hidden=new Set(rows.filter(row=>row.managed && row.key!==ownerKey && !granted.has(row.key) &&
-      row.id!=='chat' && row.id!=='trajectory').map(row=>row.id))
+    hidden=new Set(excludedViews(rows,ownerKey,granted).map(row=>row.id))
     update()
   }
   return {sync,route:id=>pageId && pageId===id ? PAGE_VIEW : id,dispose(){stop();sync([])}}
@@ -85,7 +90,7 @@ export function viewRoster(source,registered) {
 // At very small widths DSH can still put the active tab into More. Use the
 // native menu renderer with only non-library entries. The original slot and
 // its navigation actions remain live and return on plugin disposal.
-function filterMore(ctx,React,rows,grants) {
+function filterMore(ctx,React,rows,grants,ownerKey) {
   const name='conversation.session.header.views.actions'
   const id='entry-customization'
   return ctx.slots.inject(name,()=>{
@@ -102,7 +107,7 @@ function filterMore(ctx,React,rows,grants) {
       if (ctx.slots.entries(name).some(e=>e.options.id===id && e.options.priority===priority)) return
       dispose=ctx.slots.register({name,id,priority,locale:native.locale,inject:native.inject},function Menu(props) {
         const visible=grants()
-        const managed=new Set(rows().filter(row=>row.managed && !visible.has(row.key)).map(row=>row.id))
+        const managed=new Set(excludedViews(rows(),ownerKey(),visible).map(row=>row.id))
         const entries=props.entries.filter(entry=>!managed.has(entry.id) && entry.id!=='ensoul-component' && entry.id!==PAGE_VIEW)
         return React.createElement(native.component,{...props,entries})
       })
@@ -115,7 +120,7 @@ function filterMore(ctx,React,rows,grants) {
 
 export function connectHeader(ctx,React,rows,ownerKey,page,grants=()=>new Set()) {
   const selectors = new Map()
-  const releaseMenu=filterMore(ctx,React,rows,grants)
+  const releaseMenu=filterMore(ctx,React,rows,grants,ownerKey)
   let roster
   const release = ctx.slots.inject('conversation.session.header.actions',()=>{
     const header = ctx.slots.entriesOfSlot?.('conversation.session.header')?.[0]

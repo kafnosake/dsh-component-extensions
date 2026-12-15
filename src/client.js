@@ -42,7 +42,7 @@ function start(ctx, React, primitives) {
   const byKey = key => library.items.find(i => i.key === key)
   const opened = id => {
     const item = byId(id)
-    return item && !item.closed && !item.archived ? item : undefined
+    return item && !item.closed && !item.archived && (!item.packageName || managed(item)) ? item : undefined
   }
   let hostHome
   const getRoot = () => componentRoot(library.root, hostHome || ctx.connection.home)
@@ -115,6 +115,12 @@ function start(ctx, React, primitives) {
     return new Set((grants || []).filter(([id,key])=>id===current && !byId(id) && canUse(key)).map(([,key])=>key))
   }
   function forget(key) {
+    if (pending?.item.key===key) clearDraft()
+    const item=byKey(key)
+    if (item && !managed(item) && item.sessionId===current) {
+      publish(current,{layout:undefined,chat:false})
+      header.select(current,'chat')
+    }
     grants=grants?.filter(([,k])=>k!==key)
     for (const [id,k] of selection) if (k===key) selection.delete(id)
     if (project?.key===key) dismissUse()
@@ -213,7 +219,7 @@ function start(ctx, React, primitives) {
   function updateRows() {
     rows = views.map(v=>{
       const entry = byKey(v.key)
-      return {...v,icon:entry?.icon || v.icon,managed:managed(entry || v)}
+      return {...v,dedicated:entry?.dedicated || v.dedicated,icon:entry?.icon || v.icon,managed:managed(entry || v)}
     })
     if (project && !canUse(project.key)) dismissUse()
     header.sync()
@@ -241,7 +247,7 @@ function start(ctx, React, primitives) {
       if (!previous || mainRoot(current)?.querySelector('.ecs-marker')) showPanel(item,false)
     }
   }
-  const releaseSettings = registerSettings(ctx,React,Button,{
+  const settingsApi = {
     getRows:()=>rows,
     subscribe(f){ settingsListeners.add(f);return ()=>settingsListeners.delete(f) },
     associate:attempt(async(key,value)=>{
@@ -256,7 +262,8 @@ function start(ctx, React, primitives) {
       redraw()
       syncDirectory()
     }),
-  })
+  }
+  const releaseSettings = registerSettings(ctx,React,Button,settingsApi)
   const startup = new AbortController()
   let syncWarning = false
   async function catalog(method, data) {
@@ -481,6 +488,7 @@ function start(ctx, React, primitives) {
   // label is unavailable or ambiguous. The title in the list can be an alias.
   function showPanel(item, placeCursor = true) {
     const id = item.sessionId
+    if (item.dedicated) publish(id,{layout:'side',chat:false})
     const tick = ++navigation
     const preview = item.file && panels.get(id)?.html
     const firstChat=panels.get(id)?.firstChat
@@ -515,6 +523,10 @@ function start(ctx, React, primitives) {
   async function reopen(item) {
     if (!item || disposed) return
     clearDraft()
+    if (item.packageName && findView(item.key)?.dedicated) {
+      item.dedicated=true
+      item.unsent=false
+    }
     if (item.unsent) return openEntry(item)
     await ctx.sessions.using(item.sessionId, SESSION_USE, () => {
       if (disposed) return
@@ -542,8 +554,9 @@ function start(ctx, React, primitives) {
     const root = getRoot()
     const cwd = destination(root, item.label, market ? 'plugin-' + newKey() : item.key)
     if (disposed) throw Error('插件已重新加载。')
-    const sessionId = await createSession(ctx, cwd, market)
-    Object.assign(item, { cwd, root, sessionId, unsent: market })
+    const develop = market && !item.dedicated
+    const sessionId = await createSession(ctx, cwd, develop)
+    Object.assign(item, { cwd, root, sessionId, unsent: develop })
     library.root = root
     attach(item)
     try {
@@ -592,8 +605,24 @@ function start(ctx, React, primitives) {
     decision?.resolve(choice)
     for (const f of subscribers) f()
   }
+  const launching=new Map()
   async function openEntry(entry) {
-    if (!entry) return
+    if (!entry || pending?.sending) return
+    // An opt-in page must never see the conversation that happened to be
+    // open when the user clicked it. A deliberate project drop uses displayUse.
+    if (entry.dedicated) {
+      if (!canUse(entry.key)) throw Error('组件还未加载，请检查对应插件是否已启用。')
+      clearDraft()
+      const tick=++navigation
+      const origin=mainSession(ctx)
+      if (!launching.has(entry.key)) {
+        const next={...entry,entryLabel:entry.label}
+        launching.set(entry.key,provision(next).then(()=>next).finally(()=>launching.delete(entry.key)))
+      }
+      const item=await launching.get(entry.key)
+      if (disposed || tick!==navigation || mainSession(ctx)!==origin || !managed(item) || byKey(item.key)!==item) return
+      return reopen(item)
+    }
     let id=mainSession(ctx)
     if (!id || !mainRoot(id)) {
       // The settings screen detaches the main conversation. Return to its
@@ -843,7 +872,15 @@ function start(ctx, React, primitives) {
     install:attempt(id=>distribute(byId(id),panels.get(id)?.latest,true)),
     subscribe: f => { subscribers.add(f); return () => subscribers.delete(f) },
     current: () => mainSession(ctx),
-    snapshot: id => (project?.sessionId===id && project) || panels.get(id) || null,
+    snapshot(id) {
+      if (project?.sessionId===id) return project
+      const panel=panels.get(id)
+      return panel?.packageName && !managed(panel) ? null : panel || null
+    },
+    releasePage(id) {
+      const item=opened(id)
+      if (item?.packageName && item.dedicated) return settingsApi.associate(item.key,false)
+    },
     develop: attempt(id=>{
       if (project?.sessionId!==id) return
       const item=byKey(project.key)

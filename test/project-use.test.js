@@ -165,3 +165,26 @@ test('project controls need an attached owner frame, never receive developer pol
   assert.deepEqual(visible('a'),[])
   assert.equal(section.text({session}),'')
 })
+
+test('dedicated plugin sessions omit developer instructions after opening and restoring',async t=>{
+  const folder=await temp(t)
+  const session={id:'demo',header:{cwd:'/work/demo.ecs-plugin-'+key}}
+  const plugin={module:'demo',packageName:'demo',slot:'conversation.view',id:'main',label:'demo',
+    key:JSON.stringify(['demo','conversation.view','main']),sessionId:session.id,dedicated:true}
+  function start(){
+    let handle,section
+    const ctx={inject(_,fn){fn(ctx)},on(){},get:name=>name==='dshPath'?()=>folder:undefined,
+      systemPrompt:{getSectionOrder:()=>1,section(value){section=value}},
+      sessions:new Map([[session.id,session]]),tools:{include(){}},connection:{rpc:{handle(_,fn){handle=fn}}}}
+    apply(ctx)
+    return {policy:()=>section.text({session}),call:(op,data={})=>handle(op,data,AbortSignal.timeout(4000),{principal:{kind:'owner'}})}
+  }
+  const first=start()
+  assert.equal((await first.call('put',plugin)).ok,true)
+  assert.equal(first.policy(),'')
+  const restored=start()
+  assert.equal((await restored.call('snapshot')).value.items[0].dedicated,true)
+  assert.equal(restored.policy(),'')
+  await restored.call('associate',{key:plugin.key,value:false})
+  assert.equal(restored.policy(),'')
+})
