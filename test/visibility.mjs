@@ -15,6 +15,8 @@ test('only the open component can appear in the tab strip or More',async t=>{
   const button=name=>page.getByRole('button',{name,exact:true})
   const tab=name=>page.getByRole('tab',{name,exact:true})
   const nav=page.locator('.ecs-nav')
+  // Native width handles span the entire content height and intercept clicks.
+  const handles=page.locator('[data-conversation-variant=main] > [data-slot-factory-children="conversation.content:widthControls"] > [data-width-handle]:visible')
   const open=async name=>{
     await nav.getByRole('button',{name,exact:true}).click()
     await nav.locator('.ecs-main[aria-current=page]').filter({hasText:new RegExp('^'+name+'$')}).waitFor()
@@ -36,6 +38,7 @@ test('only the open component can appear in the tab strip or More',async t=>{
   await inspect()
   await open('画廊')
   await page.getByText('图库',{exact:true}).first().waitFor()
+  assert.equal(await handles.count(),0,'no invisible resize strip over a plugin page')
   await inspect('画廊')
   assert.equal(await tab('画廊').getAttribute('aria-selected'),'true')
   await page.setViewportSize({width:415,height:820})
@@ -48,6 +51,7 @@ test('only the open component can appear in the tab strip or More',async t=>{
   await inspect('画廊')
   await open('随手计数')
   await page.locator('.ecs-component iframe:visible').waitFor()
+  assert.equal(await handles.count(),0,'no invisible resize strip over an iframe')
   await inspect('随手计数')
   assert.equal(await page.getByText('图库',{exact:true}).count(),0)
   await tab('对话').click()
